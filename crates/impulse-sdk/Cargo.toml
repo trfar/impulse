@@ -1,0 +1,13 @@
+[package]
+name = "impulse-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+impulse-core.workspace = true
+impulse-server.workspace = true
+impulse-player.workspace = true
+nucleo.workspace = true
+tokio.workspace = true
+thiserror.workspace = true

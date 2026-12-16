@@ -1,0 +1,49 @@
+impulse — a native, music-only Jellyfin client
+Copyright (C) 2026 trfar
+SPDX-License-Identifier: GPL-3.0-only
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the
+Free Software Foundation, either version 3 of the License, or (at your
+option) any later version.
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+================================================================================
+THIRD-PARTY ATTRIBUTION
+================================================================================
+
+The GPUI-based frontend of impulse builds on the following works. Each remains
+under its original license.
+
+gpui-ce (Community Edition of GPUI)
+  Source:  https://github.com/gpui-ce/gpui-ce
+  License: Apache-2.0
+  Usage:   UI framework dependency (window, rendering, entities, layout).
+           Maintained by the Zed team and community contributors.
+
+wgpui-motion
+  Source:  https://github.com/Far-Beyond-Pulsar/WGPUI-Motion
+  License: MIT
+  Usage:   Animation / transition dependency for the frontend.
+
+cendre
+  Source:  https://github.com/Aejkatappaja/cendre
+  License: MIT
+  Usage:   Design inspiration for impulse's fire-derived, OKLCH-computed
+           palette. Values are reimplemented in the impulse app's theme
+           (crates/impulse/src/theme.rs); no code copied.
+
+--------------------------------------------------------------------------------
+Engine and original impulse code
+  Copyright (C) 2026 trfar — GPL-3.0-only.
+  Relicensed from MIT by the author, who holds rights to all contributions.
+
+Full dependency license list: see Cargo.lock. Regenerate an exhaustive report
+with `cargo about generate about.hbs -o ABOUT` (requires cargo-about).

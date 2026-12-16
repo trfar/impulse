@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+impulse-core = { path = "crates/impulse-core" }
+impulse-index = { path = "crates/impulse-index" }
+impulse-server = { path = "crates/impulse-server" }
+impulse-player = { path = "crates/impulse-player" }
+impulse-sdk = { path = "crates/impulse-sdk" }
+
+# Async / HTTP
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Errors
+thiserror = "2"
+
+# Audio
+rodio = "0.23"
+# Direct dep for output-device error reporting (same version rodio uses).
+cpal = "0.18"
+
+# Fuzzy search
+nucleo = "0.5"
+
+# Misc
+url = "2"
+bytes = "1"
+futures-core = "0.3"
+futures-util = "0.3"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

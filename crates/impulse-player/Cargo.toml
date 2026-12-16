@@ -1,0 +1,11 @@
+[package]
+name = "impulse-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+impulse-core.workspace = true
+rodio.workspace = true
+cpal.workspace = true
+thiserror.workspace = true

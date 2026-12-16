@@ -1,0 +1,110 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  # Compile + lint + test gate. Debug profile: fast feedback on every push.
+  check:
+    name: check & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libfontconfig-dev libasound2-dev
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets
+      - name: Tests
+        run: cargo test --workspace
+
+  # Release binaries. Runs on every push so breakage surfaces early; only
+  # tag pushes produce a GitHub Release.
+  #
+  # TODO(release): add an aarch64-unknown-linux-gnu entry (GitHub's
+  # ubuntu-24.04-arm runners, or cross gcc) once this pipeline is green.
+  build:
+    name: build ${{ matrix.artifact }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: impulse-linux-x86_64
+            bin: impulse
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: impulse-macos-arm64
+            bin: impulse
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: impulse-windows-x86_64
+            bin: impulse.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libfontconfig-dev libasound2-dev
+      - name: Build
+        run: cargo build --release -p impulse --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/${{ matrix.artifact }}"
+          cp LICENSE README.md dist/
+          if [ "${{ runner.os }}" == "Windows" ]; then
+            (cd dist && 7z a "${{ matrix.artifact }}.zip" "${{ matrix.artifact }}" LICENSE README.md)
+            rm -f "dist/${{ matrix.artifact }}"
+          else
+            tar czf "dist/${{ matrix.artifact }}.tar.gz" -C dist "${{ matrix.artifact }}" LICENSE README.md
+          fi
+          cd dist
+          if ls *.tar.gz >/dev/null 2>&1; then
+            sha256sum *.tar.gz > "SHA256SUMS.txt"
+          else
+            sha256sum *.zip > "SHA256SUMS.txt"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: impulse-*
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

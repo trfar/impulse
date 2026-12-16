@@ -1,0 +1,12 @@
+[package]
+name = "impulse-index"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dirs = "7.0.0"
+impulse-core.workspace = true
+# Bundled compiles SQLite from source so the binary has no system-sqlite
+# dependency (matters for the AUR/Nix packages). `cc` is the only build req.
+rusqlite = { version = "0.44", features = ["bundled"] }

@@ -1,0 +1,20 @@
+[package]
+name = "impulse-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+impulse-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+url.workspace = true
+bytes.workspace = true
+futures-core.workspace = true
+futures-util.workspace = true
+urlencoding = "2.1"
+dirs = "7.0.0"
+keyring = "4.2.0"

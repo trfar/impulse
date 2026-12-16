@@ -1,0 +1,27 @@
+# Build artifacts
+/target/
+**/*.rs.bk
+
+# Cargo lock IS committed (impulse is a binary/application, not a library)
+# Do NOT add Cargo.lock here.
+
+# IDE / editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local config / secrets — never commit
+.env
+*.local.toml
+secrets.toml
+
+# Coverage / profiling
+/tarpaulin-report.html
+/coverage/
+perf.data
