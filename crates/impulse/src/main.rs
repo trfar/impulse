@@ -6,6 +6,8 @@
 
 mod app;
 mod config;
+#[cfg(target_os = "linux")]
+mod desktop;
 mod header;
 mod help_dialog;
 mod http_client;
@@ -65,6 +67,14 @@ fn main() {
 
     // Load .env for dev auto-login (if present).
     let _ = dotenvy::dotenv();
+
+    // Register with the desktop's application launcher (Linux): shows the app
+    // in fuzzel/rofi/app grids with zero setup, and follows the binary if it
+    // moves. Best-effort — a failed registration never blocks startup.
+    #[cfg(target_os = "linux")]
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = desktop::register(&exe);
+    }
 
     // Create a tokio runtime for the opener (separate from the worker thread's
     // runtime). Clamped to a single worker thread: the opener only drives a few

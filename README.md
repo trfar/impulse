@@ -24,6 +24,10 @@ Download the archive for your platform from [Releases](../../releases), unpack i
 
 On first launch you'll be asked for credentials in the login form; the app then scans your library in the background and everything after that is served from the local index. Signed-in sessions are persisted — in the system keyring where one is available, otherwise in `~/.config/impulse/credentials.json` (mode `0600`) — so later launches resume without a password.
 
+### App-launcher integration (Linux)
+
+Nothing to set up: on launch Impulse registers itself with your desktop's application launcher — it writes a `.desktop` entry pointing at wherever the binary lives and installs its icon, so it shows up in fuzzel, rofi, wofi, and app grids. Move or rename the binary and the entry follows on the next launch.
+
 ## Building from source
 
 You need a [Rust toolchain](https://rustup.rs) (stable) and, on Linux:
