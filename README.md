@@ -1,17 +1,17 @@
 # Impulse
 
-A media player for [Jellyfin](https://jellyfin.org). Built on [GPUI](https://github.com/gpui-ce/gpui-ce) (the Zed UI framework, community edition). Lossless music streaming with a ~120mb ram & ~70mb vram footprint.
+A media player for [Jellyfin](https://jellyfin.org). Built on [GPUI-CE](https://github.com/gpui-ce/gpui-ce) (the community edition of Zed's GPUI framework). Direct-play lossless streaming with a ~120 MB RAM & ~70 MB VRAM footprint.
 
-> **Status:** v1.0. Runs on **Linux** and **macOS**; Windows binaries are built by CI but considered experimental. See [PLAN.md](PLAN.md) for the roadmap.
+> **Status:** v1.0 (stable). Runs on **Linux** and **macOS**; Windows binaries are built by CI but considered experimental. See [PLAN.md](PLAN.md) for the post-v1.0 roadmap and [AGENTS.md](AGENTS.md) for architecture notes.
 
 ## What do you get?
 
 - **Music only** - albums, artists, tracks; playlists are on the roadmap
-- **High-quality audio** - FLAC-first, with MP3, ALAC, WAV, OGG, and Opus via [symphonia](https://github.com/pdeljanov/Symphonia); loudness normalization from server-reported gain
+- **High-quality audio** - direct-play (never transcoded) FLAC, ALAC, WAV, MP3, AAC, and OGG via [symphonia](https://github.com/pdeljanov/Symphonia); per-album loudness normalization from server-reported gain so volume stays consistent across albums. The default backend plays at the source's native sample rate and bit depth (no resampling); normalization is applied in the integer domain
 - **Fast and light** - a local SQLite index makes browsing instant after the first scan; measured ~120 MB idle and ~2% CPU during playback on a 90 Gb library
 - **Virtualized artwork grids** — large libraries scroll smoothly with a bounded memory footprint
 - **Sleek UI** - dark palette, floating pill player bar, full-screen player view with queue panel
-- **Search** - coming soon. fuzzy search being researched
+- **Search** - server-side search over tracks (type in the Search page, Enter to run)
 - **In-app sign-in** - credentials entered in the app, session token kept in the system keyring (with an owner-only file fallback when no keyring daemon is available)
 
 ## Inspiration
@@ -63,7 +63,7 @@ The config file is optional; every key is optional. Example:
 ```toml
 [cache]
 # Decoded-image RAM budget for grid thumbnails, in bytes (default: 24 MiB).
-image_budget_bytes = 33554432
+image_budget_bytes = 25165824
 # Same for the hi-res player-mode artwork cache.
 hires_budget_bytes = 16777216
 

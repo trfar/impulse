@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -26,9 +26,13 @@ serde_json = "1"
 thiserror = "2"
 
 # Audio
-rodio = "0.23"
+# ALAC/AIFF via symphonia; Opus/DSD have no decoder in symphonia 0.5.5.
+rodio = { version = "0.23", features = ["symphonia-alac", "symphonia-aiff"] }
+# Direct dep for the native rate-preserving backend (same codec set rodio
+# enables; feature unification keeps both working off one copy).
+symphonia = { version = "0.5.5", default-features = false, features = ["flac", "mp3", "aac", "vorbis", "wav", "alac", "aiff", "ogg", "isomp4", "pcm"] }
 # Direct dep for output-device error reporting (same version rodio uses).
-cpal = "0.18"
+cpal = { version = "0.18", features = ["pipewire"] }
 
 # Fuzzy search
 nucleo = "0.5"
@@ -44,3 +48,6 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[patch.crates-io]
+cpal = { path = "vendor/cpal" }

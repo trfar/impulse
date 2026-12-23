@@ -493,7 +493,7 @@ fn spawn_scan(
 /// Open a Jellyfin stream, warm the buffer so the decoder's format probe is
 /// served from memory, then hand back a reader plus a spawned feeder task that
 /// keeps the buffer topped up with backpressure. Mirrors the flow proven in
-/// the original iced app.
+/// the original prototype.
 async fn stream_track(
     client: Arc<JellyfinClient>,
     track: impulse_core::Track,

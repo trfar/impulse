@@ -184,6 +184,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "annotate-snippets"
+version = "0.11.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "710e8eae58854cdc1790fcb56cca04d712a17be849eeb81da2a724bf4bae2bc4"
+dependencies = [
+ "anstyle",
+ "unicode-width 0.2.3",
+]
+
+[[package]]
+name = "anstyle"
+version = "1.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
+
+[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -574,6 +590,7 @@ version = "0.72.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "993776b509cfb49c750f11b8f07a46fa23e0a1386ffc01fb1e7d343efc387895"
 dependencies = [
+ "annotate-snippets",
  "bitflags 2.13.2",
  "cexpr",
  "clang-sys",
@@ -864,6 +881,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cfg-expr"
+version = "0.20.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edd44d82755fb9210fb10d9daf8dd7e522da0efe1d5f263cffc5db07725663ff"
+dependencies = [
+ "smallvec",
+ "target-lexicon",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1014,6 +1041,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "cookie-factory"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9885fa71e26b8ab7855e2ec7cae6e9b380edff76cd052e07c683a0319d51b3a2"
+
+[[package]]
 name = "core-foundation"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1115,8 +1148,6 @@ dependencies = [
 [[package]]
 name = "cpal"
 version = "0.18.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f02e8d0327b42d3e2e4ab2119af397344eb9fc54a34bf0ddeaa1277af8681f1"
 dependencies = [
  "alsa",
  "block2 0.6.2",
@@ -1137,6 +1168,7 @@ dependencies = [
  "objc2-core-audio-types",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
+ "pipewire",
  "web-sys",
  "windows 0.62.2",
  "windows-core 0.62.2",
@@ -2108,7 +2140,7 @@ dependencies = [
 [[package]]
 name = "gpui-ce"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2185,7 +2217,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_apple"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "anyhow",
  "block",
@@ -2211,7 +2243,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_collections"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "gpui_ce_util",
  "indexmap",
@@ -2221,7 +2253,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_derive_refineable"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2231,7 +2263,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_linux"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2276,7 +2308,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_macos"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -2328,7 +2360,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_macros"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -2339,7 +2371,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_media"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "anyhow",
  "bindgen",
@@ -2353,7 +2385,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_parley"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "anyhow",
  "fontique",
@@ -2367,7 +2399,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_platform"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "console_error_panic_hook",
  "gpui-ce",
@@ -2381,7 +2413,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_refineable"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "gpui_ce_derive_refineable",
 ]
@@ -2389,7 +2421,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_render"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "anyhow",
  "gpui-ce",
@@ -2406,7 +2438,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_scheduler"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "async-task",
  "backtrace",
@@ -2421,7 +2453,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_shared_string"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "schemars",
  "serde",
@@ -2431,7 +2463,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_sum_tree"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "heapless",
  "log",
@@ -2442,7 +2474,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_util"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "anyhow",
  "log",
@@ -2452,7 +2484,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_web"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -2477,7 +2509,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_wgpu"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "anyhow",
  "core-foundation",
@@ -2509,7 +2541,7 @@ dependencies = [
 [[package]]
 name = "gpui_ce_windows"
 version = "0.4.0"
-source = "git+https://github.com/gpui-ce/gpui-ce?branch=main#3cc9f6cccf39da255db21793466fe3271bf68df4"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -2982,7 +3014,7 @@ checksum = "6e44b0a4eaa4c82f441d50a963f2d5f05a787240aeee097597033e72accfd22f"
 
 [[package]]
 name = "impulse"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -3009,11 +3041,11 @@ dependencies = [
 
 [[package]]
 name = "impulse-core"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "impulse-index"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "dirs 7.0.0",
  "impulse-core",
@@ -3022,17 +3054,19 @@ dependencies = [
 
 [[package]]
 name = "impulse-player"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "cpal",
  "impulse-core",
+ "libc",
  "rodio",
+ "symphonia",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "impulse-sdk"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "impulse-core",
  "impulse-player",
@@ -3044,7 +3078,7 @@ dependencies = [
 
 [[package]]
 name = "impulse-server"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bytes",
  "dirs 7.0.0",
@@ -3411,6 +3445,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61ff90caf6077a803a240f62fdbe88645a890bbca49ef8174c3cb0404362171d"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "libspa"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "882f7427e7989dcc9d388b7f05c4630390a1d7696f9ffa469cd4a7a48f0b4c40"
+dependencies = [
+ "bitflags 2.13.2",
+ "cc",
+ "cookie-factory",
+ "libc",
+ "libspa-sys",
+ "nom 8.0.0",
+ "rustix 1.1.6",
+ "system-deps",
+]
+
+[[package]]
+name = "libspa-sys"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b6e17bdaf63ed0d5e4144022624032b41fd9733112e8c74ac26fc9bf1291924"
+dependencies = [
+ "bindgen",
+ "cc",
+ "system-deps",
 ]
 
 [[package]]
@@ -4737,6 +4798,31 @@ dependencies = [
  "atomic-waker",
  "fastrand",
  "futures-io",
+]
+
+[[package]]
+name = "pipewire"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bde71084c4e25959d68f1ea54daa75e5ecdb338e5caf0b5510143b79baa32d5c"
+dependencies = [
+ "bitflags 2.13.2",
+ "libc",
+ "libspa",
+ "libspa-sys",
+ "pipewire-sys",
+ "rustix 1.1.6",
+]
+
+[[package]]
+name = "pipewire-sys"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ce653f53e63e5b93853218092ee9a8906a5d082c92f3f1db26316955dd63ce0"
+dependencies = [
+ "bindgen",
+ "libspa-sys",
+ "system-deps",
 ]
 
 [[package]]
@@ -6206,6 +6292,7 @@ dependencies = [
  "symphonia-bundle-flac",
  "symphonia-bundle-mp3",
  "symphonia-codec-aac",
+ "symphonia-codec-alac",
  "symphonia-codec-pcm",
  "symphonia-codec-vorbis",
  "symphonia-core",
@@ -6246,6 +6333,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4c263845aa86881416849c1729a54c7f55164f8b96111dba59de46849e73a790"
 dependencies = [
  "lazy_static",
+ "log",
+ "symphonia-core",
+]
+
+[[package]]
+name = "symphonia-codec-alac"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8413fa754942ac16a73634c9dfd1500ed5c61430956b33728567f667fdd393ab"
+dependencies = [
  "log",
  "symphonia-core",
 ]
@@ -6386,6 +6483,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "system-deps"
+version = "7.0.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "396a35feb67335377e0251fcbc1092fc85c484bd4e3a7a54319399da127796e7"
+dependencies = [
+ "cfg-expr",
+ "heck",
+ "pkg-config",
+ "toml",
+ "version-compare",
+]
+
+[[package]]
 name = "taffy"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6402,6 +6512,12 @@ name = "target-features"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c1bbb9f3c5c463a01705937a24fdabc5047929ac764b2d5b9cf681c1f5041ed5"
+
+[[package]]
+name = "target-lexicon"
+version = "0.13.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
 name = "tauri-winrt-notification"
@@ -6942,6 +7058,12 @@ name = "vcpkg"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
+
+[[package]]
+name = "version-compare"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03c2856837ef78f57382f06b2b8563a2f512f7185d732608fd9176cb3b8edf0e"
 
 [[package]]
 name = "version_check"

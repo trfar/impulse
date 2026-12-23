@@ -1,179 +1,196 @@
-# Impulse - Jellyfin Music Player
+# Impulse — Jellyfin Music Player
 
-## Project Overview
+> **Status: v1.0, stable.** Tagged `v1.0` (2026-12-15). `main` is the stable
+> branch; this document describes the shipped release as the starting point
+> for future work. Pre-release plans (iced/Elm design, milestones M1–M5) were
+> superseded during development and are not kept here — see `PLAN.md` for the
+> post-v1.0 roadmap and `git log` for history.
 
-**Impulse** is a native, **music-only** media player for Jellyfin servers. Spotify/Apple Music aesthetics meets vim efficiency, built on iced.
+## Overview
 
-**Target user:** A student doing work or gaming who wants a sleek, low-friction music companion. They have a Jellyfin server with a music library (mostly FLAC/lossless) and want something better than a browser tab. Not a media center — a focused music player.
+**Impulse** is a native, **music-only** Jellyfin client built on
+[GPUI-CE](https://github.com/gpui-ce/gpui-ce) (the community edition of Zed's
+GPUI framework). It exists for one user: a student doing work or gaming who
+wants a sleek, low-friction music companion over a home Jellyfin server with a
+mostly-FLAC library — something better than a browser tab, not a media center.
 
-### Core Goals
-- **Music only**: No video, no movies, no TV. Every pixel is for albums, artists, tracks, playlists
-- **Jellyfin-native**: Full integration with Jellyfin 12.x server API for library browsing, streaming, and playback
-- **High-quality audio**: FLAC/ALAC/WAV/MP3/OGG/Opus support via symphonia (same decoder chilpa uses)
-- **Sleek UI**: Cendre-inspired design (fire-derived palette, OKLCH-computed), dark + light modes
-- **Vim-inspired navigation**: Modal interactions and fuzzy search for power users
-- **Responsive layout**: Adapts to window sizes (tiling WM friendly)
-- **Low resource usage**: Native renderer, runs alongside work/gaming without stealing focus or RAM
+### Priorities (in order)
 
-### Target Users
-- Jellyfin users who want a dedicated music client
-- Students/professionals who game or work and want background music
-- Developers/designers who use tiling WMs (Hyprland, Sway, NixOS)
-- Vim users who want efficient keyboard-driven navigation
+1. **Low RAM** — measured ~120 MB idle, ~2% CPU during playback on a 90 GB
+   library. The floor is set by GPUI/wgpu; the app's job is to not add to it
+   (byte-budgeted image cache, virtualized lists, bounded audio buffer,
+   local index instead of repeated server round-trips).
+2. **Fast, sleek UI** — GPUI retained-mode entities, dirty-flag-gated
+   re-renders, no frame scheduled on the playback hot path. Dark theme only,
+   no animations yet (see Roadmap).
+3. **Lossless transport + consistent loudness** — streams are direct-played
+   (`static=true`, never transcoded), and per-album loudness normalization
+   keeps volume consistent across albums so users don't ride the volume
+   control. Playback is **not bit-perfect** — see "Audio fidelity" below.
 
-## Architecture Decisions
+## Architecture
 
-### Renderer Choice
-- **iced** (Rust, immediate mode, proven by jellypilot for Jellyfin clients)
-- Custom widgets via `Widget` trait for complex layouts
-- Virtualized artwork grids for large libraries
-
-### Audio Backend
-- **rodio + symphonia** for v1
-- Symphonia handles FLAC, ALAC, WAV, MP3, OGG, Opus, DSD
-- Output layer designed with chilpa's `OutputBackend` trait pattern for future bit-perfect/exclusive mode
-- Gapless playback within albums
-
-### State Management
-- **Pattern**: Elm architecture (Message/Update/View) - native to iced
-- **Data flow**: Unidirectional, predictable state updates
-- **Layering**: `impulse` (gpui app) → `impulse-sdk`/`impulse-index` (logic) → `impulse-server`/`impulse-player` (I/O) → `impulse-core` (types)
-
-### Jellyfin Integration
-- **API**: Jellyfin 12.x REST API (hand-rolled client, `Net` trait pattern)
-- **Auth**: Password-only for MVP (`MediaBrowser` scheme, no legacy headers)
-- **Library**: Albums, artists, tracks, playlists (music only)
-- **Streaming**: Direct stream or transcode fallback, `?ApiKey=` for URLs that can't set headers
-- **Target**: Jellyfin 12.0+ only, no legacy routes or endpoints
-
-## UI/UX Principles
-
-### Visual Design
-- **Cendre-inspired palette**: Fire-derived, OKLCH-computed, measured contrast ratios
-- **Dark mode (default)**: Three ground depths (hard `#171311`, medium `#1d1917`, soft `#231f1d`)
-- **Light mode**: Invert ground, keep pigment identity
-- **Accent**: `ember` (43.8° hue, blackbody 1300K, warm)
-- **Album art prominence**: Large, high-quality artwork display with subtle blur
-- **Minimal chrome**: Whitespace and hairlines separate sections, no heavy borders
-- **Smooth animations**: 60fps transitions, micro-interactions
-
-### Interaction Model
-- **Vim motions**: `hjkl` navigation, `gg/G` for top/bottom
-- **Fuzzy search**: Trigger with `/` or `f`, search across artists/albums/tracks
-- **Context actions**: `a` for album, `r` for artist, `p` for playlist
-- **Keyboard shortcuts**: Customizable keybindings
-- **Command palette**: `:` for commands like `play <album>`, `queue <artist>`
-
-### Responsive Layout
-- **Compact mode** (<500px): Single column, bottom player bar, sidebar collapses to icon rail
-- **Medium mode** (500–1000px): Sidebar + content, player bar at bottom
-- **Expanded mode** (1000–1400px): Sidebar + content + now-playing panel on right
-- **Full mode** (>1400px): Full layout with larger artwork, lyrics panel optional
-
-## Project Structure
+### Layering
 
 ```
-impulse/
-├── crates/
-│   ├── impulse-core/       # Types: Track, Album, Artist, Playlist, SourceId
-│   ├── impulse-server/     # Jellyfin 12.x client (hand-rolled, Net trait)
-│   ├── impulse-player/     # Playback engine (rodio + symphonia)
-│   ├── impulse-sdk/        # Business logic (BrowseSession, SearchIndex)
-│   ├── impulse-index/      # Local SQLite library index + offline routing
-│   └── impulse/            # gpui application (binary)
-├── assets/                 # Fonts, icons, default theme
-├── Cargo.toml              # workspace
-├── AGENTS.md
-└── PLAN.md
+impulse (GPUI binary: views, shell, drainer)
+  → impulse-sdk (JellyfinOpener; browse/search scaffolding, mostly unused)
+  → impulse-server (Jellyfin 12.x client, Net trait) / impulse-player (engine)
+  → impulse-index (local SQLite library index)
+  → impulse-core (domain types only, zero dependencies)
 ```
 
-## Development Guidelines
+The UI adapts to the engine crates, never the reverse. `impulse-core` has no
+dependencies; all network I/O goes through the injectable `Net` trait.
 
-### Code Style
-- **Rust edition**: 2021+
-- **Formatting**: `cargo fmt` with default settings
-- **Linting**: `cargo clippy` with warnings as errors
-- **Documentation**: Doc comments on public APIs
+### UI ↔ worker
 
-### Testing Strategy
-- **v1 tests only permanent invariants** — logic that silently breaking causes hard-to-debug corruption and never changes across versions:
-  1. Launch/Generation staleness (superseded play events never mutate state)
-  2. Typed Outcome (`Failed` ≠ `Finished` ≠ `Stopped`)
-  3. Queue semantics (ordering, next/prev, wrap, remove)
-  4. Auth request shape (`MediaBrowser` header format, Jellyfin 12.x contract)
-  5. Request building via `Net` trait (deterministic, canned replies, no network)
-- **NOT tested in v1:** view rendering, themes, individual endpoints, keyboard interaction, responsive breakpoints — manual-check items
-- **Integration tests:** Jellyfin API mocking via `Net` trait (canned responses)
-- **Manual testing:** UI interactions and visual polish on Hyprland/Wayland
+The GPUI app is the main thread; all I/O lives on a dedicated worker thread
+running a current-thread tokio runtime:
 
-### Git Workflow
-- **Main branch**: `main` (stable)
-- **Feature branches**: `feature/<name>`
-- **Commits**: Conventional commits (`feat:`, `fix:`, `refactor:`, etc.)
+- UI → worker: unbounded `tokio::sync::mpsc` (`Command`).
+- Worker → UI: crossbeam channel (`Result`), drained non-blockingly by a
+  16 ms (hot) / 1000 ms (cold) drainer in `main.rs`.
+- The drainer ticks `PlayerEngine` (held in a plain `Arc<Mutex<...>>`
+  outside GPUI's notify machinery, so ticks never schedule a frame), writes
+  to `AppState` only when values actually change (position bucketed to
+  250 ms), and hands buffered audio to the engine.
+- Views are GPUI entities (`Shell`, `Header`, `Sidebar`, `PlayerBar`,
+  `NowPlaying`, `QueuePanel`) observing a global `AppState` entity. The
+  shell's observer consumes `DirtyFlags` last (registration order matters);
+  child views gate their snapshots on the same flags.
 
-## Inspiration Sources
+### Library index
 
-### chilpa (https://github.com/vicrodh/chilpa)
-- Engine patterns: Command/Event facade, Launch/Generation, RemoteOpener, Net trait, typed Outcome
-- Audio: OutputBackend trait, format negotiation, fidelity levels
-- **License**: MIT
+After a background scan (cooldown-gated, default 6 h, see `config.toml`),
+browsing is served from the local SQLite index (`~/.local/share/impulse/
+library.db`) with `LIMIT/OFFSET` paging (100/page); every command falls back
+to the server when the index isn't authoritative for the current source.
+Scans also pre-warm artwork into the on-disk image cache, so scroll-time
+image loads are disk-only. See `crates/impulse/src/app/index_route.rs` and
+`scan.rs`.
 
-### jellypilot (https://github.com/jellypilot/jellypilot)
-- UI patterns: Elm architecture, layered crates, design tokens, quiet whitespace UI
-- Virtualized artwork grids, theme cross-fades, artwork pipeline
-- **Renderer**: iced (proven for Jellyfin clients)
+### Images
 
-### cendre (https://github.com/Aejkatappaja/cendre)
-- **Design**: Fire-derived palette, OKLCH-computed, three ground depths
-- **Philosophy**: Hue from source, separation via lightness, measured contrast
-- **License**: MIT
+`BoundedImageCache` (`crates/impulse/src/app/image_cache.rs`) is a
+byte-budgeted LRU over GPUI's `ImageCache` trait — 24 MiB for grid
+thumbnails, 16 MiB for hi-res player art, both configurable. Eviction drops
+CPU pixel buffers and GPU atlas tiles. All grids use `uniform_list` so only
+visible rows decode artwork.
 
-## Milestones
+## Audio fidelity
 
-### M1: Foundation (Week 1-2)
-- [ ] Workspace setup, crate skeleton
-- [ ] `impulse-core` types
-- [ ] `impulse-server`: Jellyfin 12.x auth + library browsing
-- [ ] `impulse`: gpui window, basic Elm architecture
-- [ ] **Checkpoint:** Connect to Jellyfin 12.x, browse albums
+### What "lossless" means here
 
-### M2: Playback (Week 3-4)
-- [ ] `impulse-player`: rodio + symphonia, FLAC playback
-- [ ] Launch/Generation system, RemoteOpener
-- [ ] Play/pause/next/prev, queue manager
-- [ ] Now Playing view
-- [ ] **Checkpoint:** Play FLAC track from Jellyfin, gapless within album
+- **Transport is lossless.** `stream_url` requests `static=true` and no
+  bitrate/container parameters, so Jellyfin serves the original file.
+  (`crates/impulse-server/src/client.rs`)
+- **Decoding is lossless.** Symphonia (via rodio 0.23) decodes FLAC/ALAC/
+  WAV/AAC/MP3/Vorbis without transcoding.
+- **Playback is rate-preserving, not bit-perfect.** The default backend
+  (`crates/impulse-player/src/native.rs`) decodes with Symphonia into
+  native integer PCM and opens a cpal stream at the source's exact
+  sample rate, channel count, and sample format — no resampling, no
+  float mixing. Normalization gain is applied in the integer domain
+  (fixed-point, saturating), so sample rate and bit depth are preserved;
+  the gain itself is the only intentional alteration. `IMPULSE_AUDIO_BACKEND=rodio`
+  forces the legacy rodio backend (f32 pipeline, device-default format)
+  as a fallback. On Linux the stream is negotiated through PipeWire
+  (cpal `pipewire` feature); the vendored cpal 0.18.2 patch sets `node.rate`
+  to the requested stream rate so PipeWire can select the requested graph rate.
+  Verify with `pw-top`. On macOS a CoreAudio shim sets/restores the device nominal sample rate around
+  stream builds. True bit-perfect (gain/volume bypassed, exclusive
+  output) is still out of scope.
 
-### M3: Navigation & Search (Week 5-6)
-- [ ] Fuzzy search overlay
-- [ ] Vim motions (hjkl, gg/G, Enter, Space)
-- [ ] Album/artist detail views
-- [ ] Queue panel
-- [ ] **Checkpoint:** Navigate library via keyboard, search, play from results
+### Loudness normalization (keep this)
 
-### M4: Polish (Week 7-8)
-- [ ] Responsive layout (compact/medium/expanded/full)
-- [ ] Cendre-inspired theme (dark + light modes)
-- [ ] Artwork disk cache
-- [ ] Playlist management
-- [ ] System media controls (MPRIS)
-- [ ] **Checkpoint:** Ship-ready v0.1
+Normalization is **not** the fidelity problem — it's the feature that makes
+the player usable for studying/gaming. The server reports per-track and
+per-album gains (ReplayGain / LUFS); `Track::normalization_gain_db()`
+prefers the album gain, clamps to ±12 dB, and the backend applies it per
+source with `amplify_decibel`, composed with (not folded into) the global
+volume so gapless handoffs stay correct. Removing it would force constant
+volume adjustments between albums. A future sample-rate-preserving backend
+(see Roadmap) must preserve this behavior, applying gain in the integer
+domain instead of float.
 
-### M5: Distribution & Future (post-v0.1)
-- [ ] AUR package (CachyOS/Arch)
-- [ ] Homebrew tap (macOS Apple Silicon)
-- [ ] Nix flake (when migrating to NixOS)
-- [ ] QuickConnect auth
-- [ ] Lyrics support
-- [ ] Offline caching
-- [ ] Library hot-swap UI
-- [ ] Bit-perfect/exclusive audio backend
+### Codecs
 
-## Notes
+Enabled via rodio's symphonia features: **FLAC, MP3, AAC, WAV (PCM),
+Vorbis/OGG, ALAC, AIFF**. Opus and DSD have no decoder in symphonia 0.5.5
+and are unsupported.
 
-- **Music only**: No video, no movies, no TV. This is a focused music player.
-- **Audiophile context**: High-quality audio is the reason for the home server (vs Spotify). FLAC must work flawlessly.
-- **Wayland-first**: Target Hyprland/NixOS. X11 is fallback, not priority.
-- **Performance matters**: Target <100MB RAM, <5% CPU during playback
-- **Music is emotional**: The UI should feel responsive and alive
-- **Jellyfin is community-driven**: Keep the integration clean and maintainable
+### Known playback gaps
+
+- **Gapless is implemented but not wired.** `PlayerEngine::enqueue_next`
+  (append the next source before the current one ends) is tested but has no
+  production caller; the app fetches the next track only after the current
+  one ends, so transitions have a network/warmup gap.
+- **No seeking.** `ChunkReader` is forward-only (`tell` only); the player
+  bar shows progress but cannot scrub. The feeder's Range-resume machinery
+  is the foundation for a seek implementation.
+- **No MPRIS / media-key integration.**
+
+## Jellyfin integration
+
+- **Jellyfin 12.0+ only.** No legacy routes, no `/emby` prefixes.
+- **Auth:** `MediaBrowser` scheme only; `?ApiKey=` (capital A) for stream
+  and image URLs. Password sign-in in the app; the session token is kept in
+  the system keyring with an owner-only (`0600`) file fallback, and resumed
+  optimistically on launch (validated lazily on the first API call).
+- **Streaming:** direct-play only (`static=true`). The bounded
+  `StreamBuffer` (default 1048 KB high-water, 256 KB warmup) feeds the
+  decoder with backpressure; mid-stream drops resume byte-exactly via
+  HTTP `Range`.
+- **API facts that still matter** (from the 12.x research, retained in
+  `PLAN.md`): `/Artists` (not `/Persons`), `Recursive=true` on `/Items`,
+  503 + `Retry-After` on server restart.
+
+## UI reality
+
+- **Dark only.** Cendre-inspired palette, three ground depths
+  (Hard/Medium/Soft), `ember` accent. No light mode, no animations.
+- **Mouse-first.** Pages: Home, Tracks, Albums, Artists, Search,
+  AlbumDetail, ArtistDetail, Settings; Library / Player view modes with a
+  floating pill player bar and a queue panel. Minimum window 880×560.
+- **Keyboard:** `?` toggles the help dialog, `Esc` closes it, Tab cycles
+  the login form, and the Search page takes typed input + Enter. The
+  `hjkl` / `Space` / `n` / `p` bindings shown in the help dialog are
+  marked "(planned)" — they are not implemented. Search is server-side
+  (`Command::Search`, 50 results); the nucleo-based `impulse-sdk` search
+  index is not wired in.
+- **Playlists are not implemented** (no playlist types or views).
+
+## Testing
+
+CI runs `cargo clippy --workspace --all-targets` and
+`cargo test --workspace` on every push. Tests focus on permanent
+invariants: Launch/Generation staleness, typed `Outcome`, queue semantics,
+`MediaBrowser` auth shape, `Net`-trait request building, stream buffer
+behavior, engine tick/gapless state machine, image-cache budgets, and
+GPUI layout regressions (`TestAppContext`). View rendering, themes, and
+keyboard interaction are manual-check items on Hyprland/Wayland.
+
+## Development
+
+- Rust 2021+, `cargo fmt`, clippy with warnings treated as errors in CI.
+- Conventional commits (`feat:`, `fix:`, `refactor:`…); `feature/<name>`
+  branches; `main` is stable.
+- Build: `cargo build --release -p impulse` (Linux needs
+  `libxkbcommon-dev`, `libfontconfig-dev`, `libasound2-dev`). CI builds
+  Linux x86_64, macOS arm64, and Windows x86_64 (experimental).
+- GPUI-CE is pinned by `rev` in `Cargo.toml` (currently `3cc9f6c…`,
+  2026-12-13) so `cargo update` cannot silently break the UI layer. Bump
+  deliberately, not incidentally.
+
+## Roadmap (post-v1.0)
+
+1. Wire gapless prefetch (`enqueue_next`) into the drainer.
+2. Seeking via Range re-fetch + decoder re-probe.
+3. ~~Sample-rate-preserving output backend behind the `AudioBackend` trait
+   (per-track stream reopen, integer-domain gain, normalization preserved);
+   keep rodio as the fallback.~~ Landed in `native.rs` (rodio remains as
+   `IMPULSE_AUDIO_BACKEND=rodio` fallback). Next: verify sink-rate
+   switching on the FIIO KA11, wire gapless prefetch into the drainer.
+4. Playlists, MPRIS, real keybindings, light mode, animations.
+5. Linux aarch64 CI; distribution (AUR, Homebrew, Nix).

@@ -7,7 +7,7 @@
 //!
 //! `locate` is synchronous by trait design. It blocks the calling thread on
 //! the captured [`tokio::runtime::Handle`], so it must be called from a
-//! thread that is *not* a tokio worker (the iced main thread qualifies).
+//! thread that is *not* a tokio worker (the GPUI main thread qualifies).
 //! Prefer the app-level flow: fetch asynchronously via [`JellyfinOpener::fetch`]
 //! and hand the bytes to `PlayerEngine::play_source`.
 

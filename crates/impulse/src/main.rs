@@ -194,7 +194,7 @@ fn main() {
                 // the dead session's token.
                 let mut opener_client: Option<Arc<impulse_server::JellyfinClient>> = None;
                 // Start cold; each body update reports whether the next tick runs hot
-                // (16 ms, playback/buffering live) or cold (120 ms, idle). Folding the
+                // (16 ms, playback/buffering live) or cold (1000 ms, idle). Folding the
                 // cadence probe into the body halves the cross-thread round-trips per
                 // tick versus a separate pre-timer `cx.update`.
                 let mut hot = false;

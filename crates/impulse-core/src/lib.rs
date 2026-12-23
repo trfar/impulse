@@ -1,7 +1,7 @@
 //! Impulse core domain types.
 //!
 //! Zero dependencies — a pure data model shared across every crate. No I/O,
-//! no serialization, no iced. The server crate owns the wire format (serde)
+//! no serialization, no UI. The server crate owns the wire format (serde)
 //! and maps into these types; the player and UI consume them.
 
 mod id;

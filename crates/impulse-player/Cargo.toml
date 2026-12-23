@@ -7,5 +7,8 @@ license.workspace = true
 [dependencies]
 impulse-core.workspace = true
 rodio.workspace = true
+symphonia.workspace = true
 cpal.workspace = true
 thiserror.workspace = true
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"

@@ -1,5 +1,5 @@
 //! Impulse SDK: the layer between the Jellyfin client / playback engine and
-//! the iced app. Owns browse state (libraries, albums, artists, tracks),
+//! the GPUI app. Owns browse state (libraries, albums, artists, tracks),
 //! the fuzzy search index, and the [`RemoteOpener`] implementation that
 //! keeps credentials away from the player.
 

@@ -518,7 +518,7 @@ impl JellyfinClient {
     ///
     /// `max_side` caps the requested dimensions via Jellyfin's `maxWidth` /
     /// `maxHeight`. Without it the server returns the original upload (often
-    /// 1000px+), which iced decodes to a large RGBA texture per tile — the main
+    /// 1000px+), which GPUI decodes to a large RGBA texture per tile — the main
     /// driver of memory use in a big artwork grid. Requesting only what we draw
     /// (sleeves are 160px, avatars 44px) keeps decoded textures tiny. Jellyfin
     /// never upscales, so small originals are returned as-is.
@@ -795,7 +795,7 @@ mod artist_albums_tests {
         assert!(url.contains("includeItemTypes=MusicAlbum"), "got {url}");
     }
 
-    /// Artwork requests must cap dimensions so iced decodes small textures —
+    /// Artwork requests must cap dimensions so GPUI decodes small textures —
     /// uncapped originals are the main memory hog in a large artwork grid.
     #[test]
     fn image_url_caps_dimensions() {

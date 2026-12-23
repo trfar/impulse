@@ -26,12 +26,8 @@ gpui-ce (Community Edition of GPUI)
   Source:  https://github.com/gpui-ce/gpui-ce
   License: Apache-2.0
   Usage:   UI framework dependency (window, rendering, entities, layout).
-           Maintained by the Zed team and community contributors.
-
-wgpui-motion
-  Source:  https://github.com/Far-Beyond-Pulsar/WGPUI-Motion
-  License: MIT
-  Usage:   Animation / transition dependency for the frontend.
+           Community-maintained fork of Zed's GPUI; not affiliated
+           with or endorsed by Zed Industries.
 
 cendre
   Source:  https://github.com/Aejkatappaja/cendre

@@ -1,6 +1,6 @@
 //! Cendre palette + GPUI theme for the impulse GPUI shell.
 //!
-//! Ported from `crates/impulse-ui/src/tokens.rs` (iced) to `gpui::Rgba`. The engine
+//! Ported from the original token definitions to `gpui::Rgba`. The engine
 //! stays frozen; this module is purely presentational. Color values are the cendre
 //! palette: a warm, dark-first scheme with an ember accent.
 

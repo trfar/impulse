@@ -11,8 +11,8 @@ path = "src/main.rs"
 [dependencies]
 # GPUI Community Edition (package gpui-ce, lib name gpui).
 # Native Wayland + X11 backends, no winit. Active maintenance by Zed team.
-gpui-ce = { git = "https://github.com/gpui-ce/gpui-ce", branch = "main" }
-gpui-platform = { git = "https://github.com/gpui-ce/gpui-ce", branch = "main", package = "gpui_ce_platform", features = ["wayland"] }
+gpui-ce = { git = "https://github.com/gpui-ce/gpui-ce", rev = "3cc9f6cccf39da255db21793466fe3271bf68df4" }
+gpui-platform = { git = "https://github.com/gpui-ce/gpui-ce", rev = "3cc9f6cccf39da255db21793466fe3271bf68df4", package = "gpui_ce_platform", features = ["wayland"] }
 
 # Engine crates (frozen — UI adapts to engine, never reverse)
 impulse-core.workspace = true
@@ -54,11 +54,11 @@ toml = "1.2"
 [dev-dependencies]
 # Headless layout regression tests (TestAppContext). Feature set is test-only;
 # the normal build is unaffected.
-gpui-ce = { git = "https://github.com/gpui-ce/gpui-ce", branch = "main", features = ["test-support"] }
+gpui-ce = { git = "https://github.com/gpui-ce/gpui-ce", rev = "3cc9f6cccf39da255db21793466fe3271bf68df4", features = ["test-support"] }
 # Upstream packaging bug: gpui-ce's `test-support` does not enable
 # `gpui_ce_scheduler/test-support`, so `scheduler::TestScheduler`/`SharedRng`
 # are missing when gpui is built as a dependency. Enabling it here unifies the
 # feature into the test build.
-gpui_ce_scheduler = { git = "https://github.com/gpui-ce/gpui-ce", branch = "main", features = ["test-support"] }
+gpui_ce_scheduler = { git = "https://github.com/gpui-ce/gpui-ce", rev = "3cc9f6cccf39da255db21793466fe3271bf68df4", features = ["test-support"] }
 # Raw flexbox probes (same version gpui uses) to isolate layout-engine bugs.
 taffy = "0.13"

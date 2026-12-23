@@ -85,18 +85,27 @@ impl PlayerEngine {
     /// stalled (watchdog). ~3 seconds at 250ms tick interval.
     const STALL_TICKS: u32 = 12;
 
-    /// Create an engine bound to the default audio output. If no device is
-    /// available (headless), the backend is `None` and playback becomes a
-    /// no-op rather than a panic.
+    /// Create an engine bound to the default audio output. Prefers the
+    /// native rate-preserving backend (`crate::native`), falling back to
+    /// rodio when it cannot be created (no device). `IMPULSE_AUDIO_BACKEND=rodio`
+    /// forces the rodio backend. If no device is available at all, the
+    /// backend is `None` and playback becomes a no-op rather than a panic.
     pub fn new() -> Self {
         let output_error = Arc::new(Mutex::new(None));
         let mut device_sink = None;
         let mut backend: Option<Arc<dyn AudioBackend>> = None;
-        if let Some(sink) = backend::open_default_sink(Arc::clone(&output_error)) {
-            backend = Some(Arc::new(RodioBackend::new(rodio::Player::connect_new(
-                sink.mixer(),
-            ))));
-            device_sink = Some(sink);
+        if std::env::var("IMPULSE_AUDIO_BACKEND").as_deref() != Ok("rodio") {
+            if let Some(native) = crate::native::NativeBackend::new(Arc::clone(&output_error)) {
+                backend = Some(Arc::new(native));
+            }
+        }
+        if backend.is_none() {
+            if let Some(sink) = backend::open_default_sink(Arc::clone(&output_error)) {
+                backend = Some(Arc::new(RodioBackend::new(rodio::Player::connect_new(
+                    sink.mixer(),
+                ))));
+                device_sink = Some(sink);
+            }
         }
         Self {
             _device_sink: device_sink,
@@ -321,8 +330,8 @@ impl PlayerEngine {
         self.queue.previous().cloned()
     }
 
-    /// Poll for playback transitions. Call periodically (e.g. from an iced
-    /// subscription). The engine stays synchronous and non-blocking: it only
+    /// Poll for playback transitions. Call periodically (e.g. from the UI
+    /// drainer in `main.rs`). The engine stays synchronous and non-blocking: it only
     /// *reports* what should happen next and the app layer acts on it.
     ///
     /// Five things can happen:

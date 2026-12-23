@@ -1,7 +1,7 @@
 //! Browse session: stateful library navigation on top of [`JellyfinClient`].
 //!
 //! Holds the loaded libraries, the active library's albums/artists (paged),
-//! a track cache keyed by album id, and the fuzzy search index. The iced app
+//! a track cache keyed by album id, and the fuzzy search index. The GPUI app
 //! drives it through commands and renders from its accessors.
 
 use std::collections::HashMap;
