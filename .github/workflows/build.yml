@@ -25,7 +25,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libfontconfig-dev libasound2-dev
+          sudo apt-get install -y libxkbcommon-dev libfontconfig-dev libasound2-dev libpipewire-0.3-dev libclang-dev pkg-config
       - name: Clippy
         run: cargo clippy --workspace --all-targets
       - name: Tests
@@ -46,7 +46,12 @@ jobs:
             target: x86_64-unknown-linux-gnu
             artifact: impulse-linux-x86_64
             bin: impulse
-          - os: macos-latest
+          # Pinned, not macos-latest: latest == macos-26 as of Jul 2026, but
+          # pinning keeps a future latest->macos-27 migration from landing
+          # untested. macos-13 retired Dec 2025, macos-14 Nov 2026; macos-26
+          # is current GA. Queue time on this label is GitHub capacity, not
+          # a deprecation signal — standard macOS pools are small.
+          - os: macos-26
             target: aarch64-apple-darwin
             artifact: impulse-macos-arm64
             bin: impulse
@@ -63,7 +68,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libfontconfig-dev libasound2-dev
+          sudo apt-get install -y libxkbcommon-dev libfontconfig-dev libasound2-dev libpipewire-0.3-dev libclang-dev pkg-config
       - name: Build
         run: cargo build --release -p impulse --target ${{ matrix.target }}
       - name: Package

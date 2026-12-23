@@ -34,9 +34,9 @@ You need a [Rust toolchain](https://rustup.rs) (stable) and, on Linux:
 
 ```sh
 # Debian/Ubuntu
-sudo apt install libxkbcommon-dev libfontconfig-dev libasound2-dev
+sudo apt install libxkbcommon-dev libfontconfig-dev libasound2-dev libpipewire-0.3-dev libclang-dev pkg-config
 # Arch
-sudo pacman -S libxkbcommon fontconfig alsa-lib
+sudo pacman -S libxkbcommon fontconfig alsa-lib pipewire clang
 ```
 
 Then:

@@ -16,10 +16,13 @@ use crate::search_palette::SearchPalette;
 use crate::theme::Theme;
 use gpui::context::AppContextEntity;
 use gpui::{
-    div, image_cache, img, px, uniform_list, Context, Entity, FontWeight, InteractiveElement,
-    IntoElement, KeystrokeEvent, ParentElement, Render, StatefulInteractiveElement, Styled,
-    StyledImage, Window,
+    div, image_cache, img, point, px, uniform_list, Bounds, Context, Entity, FontWeight,
+    InteractiveElement, IntoElement, KeystrokeEvent, MouseButton, ParentElement, Pixels, Point,
+    Render, StatefulInteractiveElement, Styled, StyledImage, UniformListDecoration,
+    UniformListScrollHandle, Window,
 };
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// Layout constants (px), sized for the ~1.2× UI scale.
 const SIDEBAR_WIDTH: f32 = 240.0;
@@ -266,6 +269,194 @@ fn grid_tile_w(avail: f32, gap: f32) -> f32 {
     ((avail - (cols - 1.0) * gap) / cols).max(GRID_CARD_MIN_W)
 }
 
+/// How close (px) the pointer must be to a list's right edge for its
+/// hover scrollbar to appear.
+const SCROLLBAR_HOVER_ZONE_PX: f32 = 28.0;
+/// Floor for the scrollbar thumb height, so it stays grabbable on huge lists.
+const SCROLLBAR_THUMB_MIN_H: f32 = 32.0;
+
+/// Rows of prefetch ahead of the visible range before auto-loading the
+/// next page (roughly one viewport: ~72px track rows, ~350px grid rows).
+const TRACKS_PREFETCH_ROWS: usize = 10;
+const GRID_PREFETCH_ROWS: usize = 2;
+
+/// Thumb geometry in viewport coordinates: `(thumb_height, thumb_top)`.
+/// `None` when the content fits the viewport (nothing to scroll).
+fn thumb_geometry(viewport_h: f32, content_h: f32, scroll_offset_y: f32) -> Option<(f32, f32)> {
+    if viewport_h <= 0.0 || content_h <= viewport_h {
+        return None;
+    }
+    let thumb_h = (viewport_h * viewport_h / content_h)
+        .max(SCROLLBAR_THUMB_MIN_H)
+        .min(viewport_h);
+    let max_scroll = content_h - viewport_h;
+    let frac = (-scroll_offset_y).clamp(0.0, max_scroll) / max_scroll;
+    Some((thumb_h, frac * (viewport_h - thumb_h)))
+}
+
+/// Whether the pointer is in the hover zone: inside the window, within
+/// [`SCROLLBAR_HOVER_ZONE_PX`] of the list's right edge (the root
+/// padding strip counts as "near the right side") and vertically
+/// inside the viewport. `bounds.origin` already includes
+/// `scroll_offset`, so the viewport top is recovered by subtracting it.
+/// The in-window check matters on multi-monitor setups: Hyprland
+/// reports the pointer in compositor-global coordinates, so without
+/// it a cursor on the *other* monitor still satisfies the right-edge
+/// test and the thumb appears while the pointer is off-window.
+fn in_scrollbar_hover_zone(
+    bounds: Bounds<Pixels>,
+    scroll_offset: Point<Pixels>,
+    mouse: Point<Pixels>,
+    viewport: gpui::Size<Pixels>,
+) -> bool {
+    let viewport_top = bounds.origin.y.as_f32() - scroll_offset.y.as_f32();
+    mouse.x.as_f32() >= 0.0
+        && mouse.x.as_f32() < viewport.width.as_f32()
+        && mouse.y.as_f32() >= 0.0
+        && mouse.y.as_f32() < viewport.height.as_f32()
+        && mouse.x.as_f32() >= bounds.right().as_f32() - SCROLLBAR_HOVER_ZONE_PX
+        && mouse.y.as_f32() >= viewport_top
+        && mouse.y.as_f32() <= viewport_top + bounds.size.height.as_f32()
+}
+
+/// An in-progress thumb drag: where the pointer grabbed the thumb and
+/// the geometry captured at grab time (recomputed per frame, so the
+/// drag must not re-derive them mid-drag).
+#[derive(Clone, Copy)]
+struct ThumbDrag {
+    start_y: f32,
+    start_scroll: f32,
+    content_h: f32,
+    viewport_h: f32,
+    thumb_h: f32,
+}
+
+/// Hover scrollbar drawn over a `uniform_list` via
+/// [`UniformList::with_decoration`]. `compute` runs on every prepaint,
+/// so the thumb tracks scrolling without any `cx.notify()` or
+/// `Shell` re-render; visibility is derived from
+/// `window.mouse_position()` each frame. While dragging, the thumb
+/// stays visible regardless of pointer position.
+struct HoverScrollbar {
+    theme: Theme,
+    handle: UniformListScrollHandle,
+    drag: Rc<RefCell<Option<ThumbDrag>>>,
+}
+
+impl HoverScrollbar {
+    fn new(
+        theme: Theme,
+        handle: UniformListScrollHandle,
+        drag: Rc<RefCell<Option<ThumbDrag>>>,
+    ) -> Self {
+        Self {
+            theme,
+            handle,
+            drag,
+        }
+    }
+}
+
+impl UniformListDecoration for HoverScrollbar {
+    fn compute(
+        &self,
+        _visible_range: std::ops::Range<usize>,
+        bounds: Bounds<Pixels>,
+        scroll_offset: Point<Pixels>,
+        item_height: Pixels,
+        item_count: usize,
+        window: &mut Window,
+        _cx: &mut gpui::App,
+    ) -> gpui::AnyElement {
+        let viewport_h = bounds.size.height.as_f32();
+        let content_h = item_height.as_f32() * item_count as f32;
+        let Some((thumb_h, thumb_y)) =
+            thumb_geometry(viewport_h, content_h, scroll_offset.y.as_f32())
+        else {
+            return div().into_any_element();
+        };
+        let dragging = self.drag.borrow().is_some();
+        if !dragging
+            && !in_scrollbar_hover_zone(
+                bounds,
+                scroll_offset,
+                window.mouse_position(),
+                window.viewport_size(),
+            )
+        {
+            return div().into_any_element();
+        }
+        // Decoration bounds.origin already includes scroll_offset, so
+        // the overlay would scroll with the content; compensate with
+        // -scroll_offset.y to pin it to the viewport.
+        let pin = -scroll_offset.y.as_f32();
+        let drag_down = self.drag.clone();
+        let drag_move = self.drag.clone();
+        let drag_up = self.drag.clone();
+        let handle = self.handle.clone();
+        let thumb = div()
+            .id("scrollbar-thumb")
+            .debug_selector(|| "scrollbar-thumb".to_string())
+            .absolute()
+            .top(px(pin + thumb_y))
+            .right(px(6.0))
+            .w(px(6.0))
+            .h(px(thumb_h))
+            .rounded_full()
+            .bg(self.theme.fg_dim)
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, move |event, window, _| {
+                *drag_down.borrow_mut() = Some(ThumbDrag {
+                    start_y: event.position.y.as_f32(),
+                    start_scroll: -scroll_offset.y.as_f32(),
+                    content_h,
+                    viewport_h,
+                    thumb_h,
+                });
+                // Keep the thumb painted (and its move listeners
+                // registered) for the duration of the drag.
+                window.refresh();
+            })
+            .on_mouse_move_all(move |event, _, _, window, _| {
+                if let Some(d) = *drag_move.borrow() {
+                    let travel = (d.viewport_h - d.thumb_h).max(1.0);
+                    let new_scroll = (d.start_scroll
+                        + (event.position.y.as_f32() - d.start_y) * (d.content_h - d.viewport_h)
+                            / travel)
+                        .clamp(0.0, (d.content_h - d.viewport_h).max(0.0));
+                    handle
+                        .0
+                        .borrow()
+                        .base_handle
+                        .set_offset(point(px(0.0), px(-new_scroll)));
+                    // set_offset alone schedules no frame, so a
+                    // drag would only land on mouse-up. Refresh so
+                    // the list follows the thumb live.
+                    window.refresh();
+                }
+            })
+            .on_mouse_up_all(move |_, _, _, window, _| {
+                *drag_up.borrow_mut() = None;
+                window.refresh();
+            });
+        div()
+            .relative()
+            .w(px(bounds.size.width.as_f32()))
+            .h(px(bounds.size.height.as_f32()))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(pin))
+                    .right(px(0.0))
+                    .w(px(14.0))
+                    .h(px(viewport_h))
+                    .invisible(),
+            )
+            .child(thumb)
+            .into_any_element()
+    }
+}
+
 /// Mark the UI as buffering and ask the worker to stream `track`.
 pub(crate) fn stream_now(controller: &Controller, track: impulse_core::Track, cx: &mut gpui::App) {
     let kb = cx
@@ -307,6 +498,18 @@ pub struct Shell {
     queue_panel: Entity<QueuePanel>,
     /// Keybind search palette (`s`), rendered on top while open.
     search_palette: Entity<SearchPalette>,
+    /// Scroll positions for the three paged browse lists, retained
+    /// across page switches. Attached with `track_scroll`; read by
+    /// the hover-scrollbar decorations.
+    albums_scroll: UniformListScrollHandle,
+    artists_scroll: UniformListScrollHandle,
+    tracks_scroll: UniformListScrollHandle,
+    /// In-progress scrollbar-thumb drags, one per paged list. Lives on
+    /// the Shell (not the decoration) so a re-render mid-drag does
+    /// not drop the drag.
+    albums_drag: Rc<RefCell<Option<ThumbDrag>>>,
+    artists_drag: Rc<RefCell<Option<ThumbDrag>>>,
+    tracks_drag: Rc<RefCell<Option<ThumbDrag>>>,
 }
 
 impl Shell {
@@ -658,6 +861,12 @@ impl Shell {
             now_playing,
             queue_panel,
             search_palette,
+            albums_scroll: UniformListScrollHandle::new(),
+            artists_scroll: UniformListScrollHandle::new(),
+            tracks_scroll: UniformListScrollHandle::new(),
+            albums_drag: Rc::new(RefCell::new(None)),
+            artists_drag: Rc::new(RefCell::new(None)),
+            tracks_drag: Rc::new(RefCell::new(None)),
         }
     }
 
@@ -772,7 +981,32 @@ impl Shell {
         let controller = self.controller.clone();
         let library_id = state.selected_library.clone().unwrap_or_default();
         let offset = state.library_tracks_offset;
+        let tracks_scroll = self.tracks_scroll.clone();
+        let tracks_drag = self.tracks_drag.clone();
         let list_el = uniform_list("tracks-list", desired, move |range, _window, cx| {
+            // Seamless paging: when the visible range approaches the
+            // end, fetch the next page before the sentinel row is
+            // reached. Fire once per page via the loading flag, with
+            // the offset derived from the fresh item count (the
+            // render-time `offset` below is stale after an append).
+            if has_more && range.end >= desired.saturating_sub(TRACKS_PREFETCH_ROWS) {
+                let next = cx.try_mut_global::<AppState>().and_then(|mut s| {
+                    if !s.loading_library_tracks
+                        && (s.library_tracks.len() as u32) < s.library_tracks_total
+                    {
+                        s.loading_library_tracks = true;
+                        Some((
+                            s.selected_library.clone().unwrap_or_default(),
+                            s.library_tracks.len() as u32,
+                        ))
+                    } else {
+                        None
+                    }
+                });
+                if let Some((library_id, offset)) = next {
+                    controller.load_more_tracks(library_id, offset, 100);
+                }
+            }
             range
                 .map(|ix| {
                     if ix < tracks_len {
@@ -799,6 +1033,10 @@ impl Shell {
                     } else {
                         let controller = controller.clone();
                         let library_id = library_id.clone();
+                        let loading = cx
+                            .try_read_global::<AppState>()
+                            .map(|s| s.loading_library_tracks)
+                            .unwrap_or(false);
                         div()
                             .id("tracks-load-more")
                             .flex()
@@ -820,12 +1058,18 @@ impl Shell {
                                     }
                                 }
                             })
-                            .child("Load more…")
+                            .child(if loading {
+                                "Loading…"
+                            } else {
+                                "Load more…"
+                            })
                             .into_any_element()
                     }
                 })
                 .collect::<Vec<_>>()
-        });
+        })
+        .track_scroll(&tracks_scroll)
+        .with_decoration(HoverScrollbar::new(theme, tracks_scroll, tracks_drag));
 
         // Wrap in a bounded, full-width container and let the list fill it, so
         // every row lays out at the content width (aligns with the header).
@@ -1025,7 +1269,7 @@ impl Shell {
         row
     }
 
-    fn albums_page(&self, theme: Theme, state: &AppState, window_w: f32) -> gpui::Div {
+    fn albums_page(&mut self, theme: Theme, state: &AppState, window_w: f32) -> gpui::Div {
         let mut root = div().flex().flex_col().flex_1().p(px(29.0)).gap_4().child(
             div()
                 .flex()
@@ -1070,7 +1314,28 @@ impl Shell {
             let library_id = state.selected_library.clone().unwrap_or_default();
             let offset = state.albums_offset;
 
+            let albums_scroll = self.albums_scroll.clone();
+            let albums_drag = self.albums_drag.clone();
             let list = uniform_list("albums-grid", desired, move |range, _window, cx| {
+                // Auto-load the next page once the visible rows get
+                // near the end (see the Tracks page for the guard
+                // rationale: fresh offset, single in-flight).
+                if has_more && range.end >= desired.saturating_sub(GRID_PREFETCH_ROWS) {
+                    let next = cx.try_mut_global::<AppState>().and_then(|mut s| {
+                        if !s.loading_albums && (s.albums.len() as u32) < s.albums_total {
+                            s.loading_albums = true;
+                            Some((
+                                s.selected_library.clone().unwrap_or_default(),
+                                s.albums.len() as u32,
+                            ))
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some((library_id, offset)) = next {
+                        controller.load_more_albums(library_id, offset, 100);
+                    }
+                }
                 range
                     .map(|ix| {
                         if ix < row_count {
@@ -1100,6 +1365,10 @@ impl Shell {
                         } else {
                             let controller = controller.clone();
                             let library_id = library_id.clone();
+                            let loading = cx
+                                .try_read_global::<AppState>()
+                                .map(|s| s.loading_albums)
+                                .unwrap_or(false);
                             div()
                                 .id("albums-load-more-row")
                                 .flex()
@@ -1131,13 +1400,19 @@ impl Shell {
                                                 }
                                             }
                                         })
-                                        .child("Load more…"),
+                                        .child(if loading {
+                                            "Loading…"
+                                        } else {
+                                            "Load more…"
+                                        }),
                                 )
                                 .into_any_element()
                         }
                     })
                     .collect::<Vec<_>>()
-            });
+            })
+            .track_scroll(&albums_scroll)
+            .with_decoration(HoverScrollbar::new(theme, albums_scroll, albums_drag));
 
             root = root.child(
                 div()
@@ -1164,7 +1439,7 @@ impl Shell {
         root
     }
 
-    fn artists_page(&self, theme: Theme, state: &AppState, window_w: f32) -> gpui::Div {
+    fn artists_page(&mut self, theme: Theme, state: &AppState, window_w: f32) -> gpui::Div {
         let mut root = div().flex().flex_col().flex_1().p(px(29.0)).gap_4().child(
             div()
                 .flex()
@@ -1203,7 +1478,25 @@ impl Shell {
             let controller = self.controller.clone();
             let offset = state.artists_offset;
 
+            let artists_scroll = self.artists_scroll.clone();
+            let artists_drag = self.artists_drag.clone();
             let list = uniform_list("artists-grid", desired, move |range, _window, cx| {
+                // Auto-load the next page once the visible rows get
+                // near the end (see the Tracks page for the guard
+                // rationale: fresh offset, single in-flight).
+                if has_more && range.end >= desired.saturating_sub(GRID_PREFETCH_ROWS) {
+                    let next = cx.try_mut_global::<AppState>().and_then(|mut s| {
+                        if !s.loading_artists && (s.artists.len() as u32) < s.artists_total {
+                            s.loading_artists = true;
+                            Some(s.artists.len() as u32)
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(offset) = next {
+                        controller.load_more_artists(offset, 100);
+                    }
+                }
                 range
                     .map(|ix| {
                         if ix < row_count {
@@ -1225,6 +1518,10 @@ impl Shell {
                             row.into_any_element()
                         } else {
                             let controller = controller.clone();
+                            let loading = cx
+                                .try_read_global::<AppState>()
+                                .map(|s| s.loading_artists)
+                                .unwrap_or(false);
                             div()
                                 .id("artists-load-more-row")
                                 .flex()
@@ -1252,13 +1549,19 @@ impl Shell {
                                                 }
                                             }
                                         })
-                                        .child("Load more…"),
+                                        .child(if loading {
+                                            "Loading…"
+                                        } else {
+                                            "Load more…"
+                                        }),
                                 )
                                 .into_any_element()
                         }
                     })
                     .collect::<Vec<_>>()
-            });
+            })
+            .track_scroll(&artists_scroll)
+            .with_decoration(HoverScrollbar::new(theme, artists_scroll, artists_drag));
 
             root = root.child(
                 div()
@@ -2315,6 +2618,62 @@ mod artists_virtualization_tests {
             "artists grid is not virtualized: {loads} image loads for 300 artists"
         );
     }
+
+    #[test]
+    fn scrollbar_thumb_paints_when_pointer_at_right_edge() {
+        let mut cx = TestAppContext::single();
+        let (app_state, image_cache, hi_image_cache, controller) = cx.update(|cx| {
+            let theme = cx.new(|_| Theme::dark(Depth::Hard));
+            cx.insert_global_by_type(theme);
+            let state = AppState {
+                auth_state: AuthState::LoggedIn,
+                page: Page::Artists,
+                artists: (0..300).map(artist).collect(),
+                artists_total: 300,
+                ..Default::default()
+            };
+            let app_state = cx.new(|_| state);
+            cx.insert_global_by_type(app_state.clone());
+            let disk = impulse_server::ImageCache::open(
+                std::env::temp_dir().join("impulse-artists-thumb-test"),
+            );
+            let image_cache = BoundedImageCache::entity(cx, disk);
+            let hi_disk = impulse_server::ImageCache::open(
+                std::env::temp_dir().join("impulse-artists-thumb-test-hi"),
+            );
+            let hi_image_cache = BoundedImageCache::hires_entity(cx, hi_disk);
+            let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+            (
+                app_state,
+                image_cache,
+                hi_image_cache,
+                Controller::new(cmd_tx),
+            )
+        });
+        let window = cx.open_window(size(px(1280.0), px(720.0)), move |_, cx| {
+            Shell::new(controller, app_state, image_cache, hi_image_cache, cx)
+        });
+        let mut vc = VisualTestContext::from_window(window.into(), &cx);
+        vc.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        // Pointer well away from the right edge: no thumb.
+        assert!(
+            vc.debug_bounds("scrollbar-thumb").is_none(),
+            "thumb painted with pointer away from the right edge"
+        );
+        // Pointer at the far right edge, mid-viewport: thumb must paint.
+        vc.update(|window, cx| {
+            window.simulate_mouse_move(point(px(1275.0), px(360.0)), cx);
+            window.draw(cx).clear(cx);
+        });
+        let thumb = vc
+            .debug_bounds("scrollbar-thumb")
+            .expect("thumb did not paint with pointer at right edge");
+        // At scroll 0 the thumb sits at the top of the viewport.
+        assert!(thumb.origin.y < px(200.0), "thumb not at top: {thumb:?}");
+        assert!(thumb.size.width <= px(10.0), "thumb too wide: {thumb:?}");
+    }
 }
 
 #[cfg(test)]
@@ -2601,5 +2960,60 @@ mod queue_buttons_tests {
                 .expect("root shell")
         });
         assert_eq!(snap_len, 3, "queue panel snapshot did not follow the queue");
+    }
+}
+
+#[cfg(test)]
+mod scrollbar_tests {
+    use super::*;
+
+    #[test]
+    fn thumb_geometry_hidden_when_content_fits() {
+        assert_eq!(thumb_geometry(600.0, 600.0, 0.0), None);
+        assert_eq!(thumb_geometry(600.0, 300.0, 0.0), None);
+    }
+
+    #[test]
+    fn thumb_geometry_tracks_scroll_position() {
+        // Viewport 600, content 2400: thumb is 600²/2400 = 150 tall,
+        // travelling 450px over a 1800px scroll range.
+        let (h_top, y_top) = thumb_geometry(600.0, 2400.0, 0.0).unwrap();
+        assert_eq!((h_top, y_top), (150.0, 0.0));
+        let (_, y_mid) = thumb_geometry(600.0, 2400.0, -900.0).unwrap();
+        assert_eq!(y_mid, 225.0);
+        let (_, y_bottom) = thumb_geometry(600.0, 2400.0, -1800.0).unwrap();
+        assert_eq!(y_bottom, 450.0);
+        // Overscroll clamps to the end rather than overflowing.
+        assert_eq!(thumb_geometry(600.0, 2400.0, -9999.0).unwrap().1, 450.0);
+    }
+
+    #[test]
+    fn thumb_geometry_has_minimum_height() {
+        // Huge content: raw thumb would be ~0.4px; the 32px floor wins.
+        let (h, _) = thumb_geometry(600.0, 900_000.0, 0.0).unwrap();
+        assert_eq!(h, SCROLLBAR_THUMB_MIN_H);
+    }
+
+    #[test]
+    fn hover_zone_is_right_edge_and_viewport_only() {
+        // Viewport 1000x600 scrolled 200px up: bounds.origin is
+        // shifted by the scroll offset, viewport top is back at 0.
+        let bounds = Bounds::new(
+            point(px(0.0), px(-200.0)),
+            gpui::size(px(1000.0), px(600.0)),
+        );
+        let offset = point(px(0.0), px(-200.0));
+        let viewport = gpui::size(px(1000.0), px(600.0));
+        let zone = |mouse| in_scrollbar_hover_zone(bounds, offset, mouse, viewport);
+        assert!(zone(point(px(985.0), px(300.0))));
+        assert!(zone(point(px(980.0), px(0.0))));
+        // Inside the list but too far left.
+        assert!(!zone(point(px(900.0), px(300.0))));
+        // Right edge, but above/below the viewport.
+        assert!(!zone(point(px(985.0), px(-1.0))));
+        assert!(!zone(point(px(985.0), px(601.0))));
+        // Compositor-global coordinates from the other monitor:
+        // satisfies the right-edge test but is outside this window.
+        assert!(!zone(point(px(2300.0), px(300.0))));
     }
 }

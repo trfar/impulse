@@ -119,6 +119,11 @@ impl ResHandler {
             }
 
             Result::AlbumsAppended { albums } => {
+                if albums.is_empty() {
+                    // Past-the-end fetch: mark exhausted so has_more
+                    // (and the auto-load trigger) stops firing.
+                    state.albums_total = state.albums.len() as u32;
+                }
                 state.albums.extend(albums);
                 state.albums_offset = state.albums.len() as u32;
                 state.loading_albums = false;
@@ -135,6 +140,9 @@ impl ResHandler {
             }
 
             Result::ArtistsAppended { artists } => {
+                if artists.is_empty() {
+                    state.artists_total = state.artists.len() as u32;
+                }
                 state.artists.extend(artists);
                 state.artists_offset = state.artists.len() as u32;
                 state.loading_artists = false;
@@ -163,6 +171,9 @@ impl ResHandler {
             }
 
             Result::TracksAppended { tracks } => {
+                if tracks.is_empty() {
+                    state.library_tracks_total = state.library_tracks.len() as u32;
+                }
                 state.library_tracks.extend(tracks);
                 state.library_tracks_offset = state.library_tracks.len() as u32;
                 state.loading_library_tracks = false;
@@ -252,6 +263,12 @@ impl ResHandler {
             Result::Err { error } => {
                 state.error_message = Some(error);
                 state.buffering = false;
+                // A failed browse fetch must not wedge the loading
+                // guards: the click handler and the auto-load
+                // trigger both refuse to fire while these are set.
+                state.loading_albums = false;
+                state.loading_artists = false;
+                state.loading_library_tracks = false;
             }
         }
     }
@@ -286,4 +303,79 @@ fn hi_res_prefetch_urls(state: &AppState) -> Vec<String> {
         .filter_map(|url| impulse_server::hi_res_variant(url, impulse_server::HI_RES_MAX_SIDE))
         .filter(|u| seen.insert(u.clone()))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn handler() -> ResHandler {
+        let (_tx, rx) = crossbeam_channel::unbounded();
+        ResHandler::new(rx)
+    }
+
+    fn album(id: &str) -> impulse_core::Album {
+        impulse_core::Album {
+            id: impulse_core::ItemId::new(id),
+            source: impulse_core::SourceId::jellyfin("test"),
+            title: id.into(),
+            artist: "Artist".into(),
+            artist_id: None,
+            artist_ids: Vec::new(),
+            year: None,
+            genre: None,
+            track_count: None,
+            duration: None,
+            image_url: None,
+        }
+    }
+
+    #[test]
+    fn err_clears_browse_loading_flags() {
+        let mut state = AppState {
+            loading_albums: true,
+            loading_artists: true,
+            loading_library_tracks: true,
+            ..Default::default()
+        };
+        handler().apply(
+            vec![Result::Err {
+                error: "server unavailable".into(),
+            }],
+            &mut state,
+        );
+        assert!(!state.loading_albums);
+        assert!(!state.loading_artists);
+        assert!(!state.loading_library_tracks);
+    }
+
+    #[test]
+    fn empty_append_marks_exhausted() {
+        let mut state = AppState {
+            albums: vec![album("a1"), album("a2")],
+            albums_total: 10,
+            ..Default::default()
+        };
+        handler().apply(vec![Result::AlbumsAppended { albums: vec![] }], &mut state);
+        assert_eq!(state.albums_total, 2, "empty page must end has_more");
+        assert_eq!(state.albums.len(), 2);
+    }
+
+    #[test]
+    fn non_empty_append_keeps_total() {
+        let mut state = AppState {
+            albums: vec![album("a1")],
+            albums_total: 10,
+            ..Default::default()
+        };
+        handler().apply(
+            vec![Result::AlbumsAppended {
+                albums: vec![album("a2")],
+            }],
+            &mut state,
+        );
+        assert_eq!(state.albums_total, 10);
+        assert_eq!(state.albums.len(), 2);
+        assert_eq!(state.albums_offset, 2);
+    }
 }

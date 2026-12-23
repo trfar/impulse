@@ -725,6 +725,7 @@ mod macos_rate {
         m_other: u32,
     }
 
+    #[derive(Clone, Copy)]
     #[repr(C)]
     struct AudioValueRange {
         m_minimum: f64,
