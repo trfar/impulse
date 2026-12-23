@@ -169,13 +169,42 @@ impl ResHandler {
                 state.dirty.tracks_changed = true;
             }
 
-            Result::SearchResults { tracks } => {
-                state.search_results = tracks.clone();
-                state.play_queue = tracks;
-                state.search_loading = false;
+            Result::SearchHits { hits, generation } => {
+                // Drop stale generations: the palette has moved on.
+                if generation < state.search_generation {
+                    return;
+                }
+                state.search_generation = generation;
+                state.search_hits = hits;
+                state.search_selected = 0;
+                state.dirty.search_changed = true;
+            }
+
+            Result::OpenAlbum { album } => {
+                state.search_open = false;
+                state.selected_album = Some(album.clone());
+                state.page = crate::theme::Page::AlbumDetail;
+                state.loading_tracks = true;
+                state.pending_album_tracks = Some(album.id.as_str().to_string());
+                state.dirty.search_changed = true;
+                state.dirty.page_changed = true;
+                state.dirty.loading_changed = true;
+            }
+
+            Result::OpenArtist { artist } => {
+                state.search_open = false;
+                state.selected_artist = Some(artist);
+                state.page = crate::theme::Page::ArtistDetail;
+                state.dirty.search_changed = true;
+                state.dirty.page_changed = true;
+            }
+
+            Result::PlaySearchTrack { track } => {
+                state.search_open = false;
+                state.play_queue = vec![track.clone()];
+                state.pending_play_track = Some(track);
                 state.dirty.search_changed = true;
                 state.dirty.queue_changed = true;
-                prefetch.extend(hi_res_prefetch_urls(state));
             }
 
             Result::ScanProgress { done, total } => {
@@ -223,7 +252,6 @@ impl ResHandler {
             Result::Err { error } => {
                 state.error_message = Some(error);
                 state.buffering = false;
-                state.search_loading = false;
             }
         }
     }

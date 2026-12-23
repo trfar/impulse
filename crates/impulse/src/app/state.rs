@@ -2,7 +2,7 @@
 
 use crate::app::events::PlaybackState;
 use crate::theme::{Depth, Page};
-use impulse_core::{Album, Artist, Library, Track};
+use impulse_core::{Album, Artist, Library, SearchHit, Track};
 use impulse_player::Repeat;
 use impulse_server::JellyfinClient;
 use std::collections::HashMap;
@@ -54,12 +54,18 @@ pub struct AppState {
     /// Currently selected artist (for ArtistDetail page).
     pub selected_artist: Option<Artist>,
 
-    /// Search query.
-    pub search_query: String,
-
-    /// Search results.
-    pub search_results: Vec<Track>,
-    pub search_loading: bool,
+    /// Search palette (keybind `s`): open state, current hits, and the
+    /// generation of the latest query so stale worker results are dropped.
+    pub search_open: bool,
+    pub search_hits: Vec<SearchHit>,
+    pub search_selected: usize,
+    pub search_generation: u64,
+    /// Album tracks to load once (set by `Result::OpenAlbum`, consumed by
+    /// the shell observer).
+    pub pending_album_tracks: Option<String>,
+    /// Track to play once (set by `Result::PlaySearchTrack`, consumed by
+    /// the shell observer).
+    pub pending_play_track: Option<Track>,
 
     /// Current play queue (for next/previous navigation).
     pub play_queue: Vec<Track>,
@@ -147,7 +153,7 @@ pub struct DirtyFlags {
     pub artists_changed: bool,
     /// Library tracks changed.
     pub tracks_changed: bool,
-    /// Search results changed.
+    /// Search palette state changed (open/close, hits, selection).
     pub search_changed: bool,
     /// Playback state changed (play/pause/stop).
     pub playback_changed: bool,
@@ -247,9 +253,12 @@ impl Default for AppState {
             tracks_cache: HashMap::new(),
             selected_album: None,
             selected_artist: None,
-            search_query: String::new(),
-            search_results: Vec::new(),
-            search_loading: false,
+            search_open: false,
+            search_hits: Vec::new(),
+            search_selected: 0,
+            search_generation: 0,
+            pending_album_tracks: None,
+            pending_play_track: None,
             play_queue: Vec::new(),
             stream_buffer_kb: 1048,
             buffering: false,

@@ -15,6 +15,7 @@ mod icons;
 mod now_playing;
 mod player_bar;
 mod queue_panel;
+mod search_palette;
 mod shell;
 mod sidebar;
 mod theme;
@@ -93,6 +94,13 @@ fn main() {
     application()
         .with_http_client(http_client)
         .run(move |cx: &mut App| {
+            // Editable-text bindings (backspace, undo, paste, arrows) for the
+            // search palette's text input; scoped to the EditableText context.
+            cx.bind_keys(
+                gpui_ce_elements::editable_text::actions::default_bindings().as_keybindings(Some(
+                    gpui_ce_elements::editable_text::actions::DEFAULT_INPUT_CONTEXT,
+                )),
+            );
             // Globals: theme, app state, and player engine, stored as entity-based globals.
             let theme = cx.new(|_| Theme::dark(Depth::Hard));
             cx.insert_global_by_type(theme);

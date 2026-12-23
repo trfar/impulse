@@ -117,9 +117,14 @@ impl Controller {
         self.send(Command::PrefetchHiRes { urls });
     }
 
-    /// Search for tracks, albums, or artists.
-    pub fn search(&self, query: String) {
-        self.send(Command::Search { query });
+    /// Search for tracks, albums, or artists (palette query + generation).
+    pub fn search(&self, query: String, generation: u64) {
+        self.send(Command::Search { query, generation });
+    }
+
+    /// Open a search hit by kind and id.
+    pub fn open_search_hit(&self, kind: impulse_core::HitKind, id: String) {
+        self.send(Command::OpenSearchHit { kind, id });
     }
 
     /// Scan the library in the background, refreshing the local index.

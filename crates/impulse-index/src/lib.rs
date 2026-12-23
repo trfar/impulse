@@ -522,27 +522,44 @@ impl LibraryIndex {
         let src = source.clone();
         let rows = stmt.query_map(
             params![source.to_string(), library_id, limit, offset],
-            move |row| {
-                Ok(Album {
-                    id: ItemId::new(row.get::<_, String>(0)?),
-                    source: src.clone(),
-                    title: row.get(1)?,
-                    artist: row.get(2)?,
-                    artist_id: row.get::<_, Option<String>>(3)?.map(ItemId::new),
-                    // Album-artist ids are not persisted; the scan carries them
-                    // in memory to compute has_albums at scan end.
-                    artist_ids: Vec::new(),
-                    year: row.get::<_, Option<i64>>(4)?.map(|v| v as u32),
-                    genre: row.get(5)?,
-                    track_count: row.get::<_, Option<i64>>(6)?.map(|v| v as u32),
-                    duration: row
-                        .get::<_, Option<i64>>(7)?
-                        .map(|ms| Duration::from_millis(ms as u64)),
-                    image_url: row.get(8)?,
-                })
-            },
+            move |row| album_from_row(row, &src),
         )?;
         rows.collect::<SqlResult<Vec<_>>>()
+    }
+
+    /// Every album for `source`, unpaged. Used to build the in-memory search
+    /// index.
+    pub fn all_albums(&self, source: &SourceId) -> SqlResult<Vec<Album>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, artist, artist_id, year, genre, track_count, duration_ms,
+                    image_url
+             FROM albums
+             WHERE source = ?1
+             ORDER BY artist, title",
+        )?;
+        let src = source.clone();
+        let rows = stmt.query_map(params![source.to_string()], move |row| {
+            album_from_row(row, &src)
+        })?;
+        rows.collect::<SqlResult<Vec<_>>>()
+    }
+
+    /// One album by id, or `None` when absent.
+    pub fn album_by_id(&self, source: &SourceId, id: &str) -> SqlResult<Option<Album>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, artist, artist_id, year, genre, track_count, duration_ms,
+                    image_url
+             FROM albums
+             WHERE source = ?1 AND id = ?2",
+        )?;
+        let src = source.clone();
+        let mut rows = stmt.query_map(params![source.to_string(), id], move |row| {
+            album_from_row(row, &src)
+        })?;
+        match rows.next() {
+            Some(r) => Ok(Some(r?)),
+            None => Ok(None),
+        }
     }
 
     pub fn artist_count(&self, source: &SourceId) -> SqlResult<i64> {
@@ -587,16 +604,40 @@ impl LibraryIndex {
         )?;
         let src = source.clone();
         let rows = stmt.query_map(params![source.to_string(), limit, offset], move |row| {
-            Ok(Artist {
-                id: ItemId::new(row.get::<_, String>(0)?),
-                source: src.clone(),
-                name: row.get(1)?,
-                album_count: row.get::<_, Option<i64>>(2)?.map(|v| v as u32),
-                biography: row.get(3)?,
-                image_url: row.get(4)?,
-            })
+            artist_from_row(row, &src)
         })?;
         rows.collect::<SqlResult<Vec<_>>>()
+    }
+
+    /// Every artist for `source`, unpaged and unfiltered by `has_albums`.
+    /// Search should find artists even before scan reconciliation flags them.
+    pub fn all_artists(&self, source: &SourceId) -> SqlResult<Vec<Artist>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, album_count, biography, image_url
+             FROM artists WHERE source = ?1
+             ORDER BY name",
+        )?;
+        let src = source.clone();
+        let rows = stmt.query_map(params![source.to_string()], move |row| {
+            artist_from_row(row, &src)
+        })?;
+        rows.collect::<SqlResult<Vec<_>>>()
+    }
+
+    /// One artist by id, or `None` when absent.
+    pub fn artist_by_id(&self, source: &SourceId, id: &str) -> SqlResult<Option<Artist>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, album_count, biography, image_url
+             FROM artists WHERE source = ?1 AND id = ?2",
+        )?;
+        let src = source.clone();
+        let mut rows = stmt.query_map(params![source.to_string(), id], move |row| {
+            artist_from_row(row, &src)
+        })?;
+        match rows.next() {
+            Some(r) => Ok(Some(r?)),
+            None => Ok(None),
+        }
     }
 
     pub fn album_tracks(&self, source: &SourceId, album_id: &str) -> SqlResult<Vec<Track>> {
@@ -653,6 +694,45 @@ impl LibraryIndex {
         rows.collect::<SqlResult<Vec<_>>>()
     }
 
+    /// Every track for `source`, unpaged. Used to build the in-memory search
+    /// index.
+    pub fn all_tracks(&self, source: &SourceId) -> SqlResult<Vec<Track>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, track_number, disc_number, duration_ms, album, artist,
+                    artist_id, year, genre, image_url,
+                    format_codec, format_bit_depth, format_sample_rate, format_channels,
+                    format_bitrate, album_id, normalization_gain, album_normalization_gain
+             FROM tracks
+             WHERE source = ?1
+             ORDER BY album, disc_number, track_number",
+        )?;
+        let src = source.clone();
+        let rows = stmt.query_map(params![source.to_string()], move |row| {
+            track_from_row(row, &src)
+        })?;
+        rows.collect::<SqlResult<Vec<_>>>()
+    }
+
+    /// One track by id, or `None` when absent.
+    pub fn track_by_id(&self, source: &SourceId, id: &str) -> SqlResult<Option<Track>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, track_number, disc_number, duration_ms, album, artist,
+                    artist_id, year, genre, image_url,
+                    format_codec, format_bit_depth, format_sample_rate, format_channels,
+                    format_bitrate, album_id, normalization_gain, album_normalization_gain
+             FROM tracks
+             WHERE source = ?1 AND id = ?2",
+        )?;
+        let src = source.clone();
+        let mut rows = stmt.query_map(params![source.to_string(), id], move |row| {
+            track_from_row(row, &src)
+        })?;
+        match rows.next() {
+            Some(r) => Ok(Some(r?)),
+            None => Ok(None),
+        }
+    }
+
     // ── sync watermark / meta ──────────────────────────────────────────────
 
     pub fn get_meta(&self, key: &str) -> SqlResult<Option<String>> {
@@ -674,6 +754,37 @@ impl LibraryIndex {
         )?;
         Ok(())
     }
+}
+
+fn album_from_row(row: &rusqlite::Row, source: &SourceId) -> SqlResult<Album> {
+    Ok(Album {
+        id: ItemId::new(row.get::<_, String>(0)?),
+        source: source.clone(),
+        title: row.get(1)?,
+        artist: row.get(2)?,
+        artist_id: row.get::<_, Option<String>>(3)?.map(ItemId::new),
+        // Album-artist ids are not persisted; the scan carries them in memory
+        // to compute has_albums at scan end.
+        artist_ids: Vec::new(),
+        year: row.get::<_, Option<i64>>(4)?.map(|v| v as u32),
+        genre: row.get(5)?,
+        track_count: row.get::<_, Option<i64>>(6)?.map(|v| v as u32),
+        duration: row
+            .get::<_, Option<i64>>(7)?
+            .map(|ms| Duration::from_millis(ms as u64)),
+        image_url: row.get(8)?,
+    })
+}
+
+fn artist_from_row(row: &rusqlite::Row, source: &SourceId) -> SqlResult<Artist> {
+    Ok(Artist {
+        id: ItemId::new(row.get::<_, String>(0)?),
+        source: source.clone(),
+        name: row.get(1)?,
+        album_count: row.get::<_, Option<i64>>(2)?.map(|v| v as u32),
+        biography: row.get(3)?,
+        image_url: row.get(4)?,
+    })
 }
 
 fn track_from_row(row: &rusqlite::Row, source: &SourceId) -> SqlResult<Track> {
@@ -1017,6 +1128,27 @@ mod tests {
             idx.artists(&src(), 0, 10).unwrap()[0].name,
             "Festival Lineup"
         );
+    }
+
+    #[test]
+    fn all_and_by_id_lookups_cover_unfiltered_rows() {
+        let idx = LibraryIndex::in_memory().unwrap();
+        idx.upsert_album(&src(), &album("al1", "First", "A"), Some("lib1"))
+            .unwrap();
+        idx.upsert_album(&src(), &album("al2", "Second", "B"), Some("lib2"))
+            .unwrap();
+        idx.upsert_track(&src(), &track("t1", "al1", "One", 1, 1))
+            .unwrap();
+
+        assert_eq!(idx.all_albums(&src()).unwrap().len(), 2);
+        assert_eq!(idx.all_tracks(&src()).unwrap().len(), 1);
+        assert_eq!(
+            idx.album_by_id(&src(), "al2").unwrap().unwrap().title,
+            "Second"
+        );
+        assert!(idx.album_by_id(&src(), "nope").unwrap().is_none());
+        assert_eq!(idx.track_by_id(&src(), "t1").unwrap().unwrap().title, "One");
+        assert!(idx.track_by_id(&src(), "nope").unwrap().is_none());
     }
 
     #[test]

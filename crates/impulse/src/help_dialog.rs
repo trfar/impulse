@@ -23,7 +23,7 @@ const SECTIONS: [(&str, &[(&str, &str)]); 3] = [
             ("h / j / k / l", "Move (planned)"),
             ("Enter", "Open / play (planned)"),
             ("Space", "Play / pause (planned)"),
-            ("/", "Fuzzy search (planned)"),
+            ("s", "Search (fuzzy)"),
         ],
     ),
     (

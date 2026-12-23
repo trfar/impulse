@@ -2261,6 +2261,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpui_ce_elements"
+version = "0.4.0"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
+dependencies = [
+ "derive_setters",
+ "gpui-ce",
+ "palette",
+ "smallvec",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "gpui_ce_linux"
 version = "0.4.0"
 source = "git+https://github.com/gpui-ce/gpui-ce?rev=3cc9f6cccf39da255db21793466fe3271bf68df4#3cc9f6cccf39da255db21793466fe3271bf68df4"
@@ -3022,6 +3034,7 @@ dependencies = [
  "dotenvy",
  "futures",
  "gpui-ce",
+ "gpui_ce_elements",
  "gpui_ce_platform",
  "gpui_ce_scheduler",
  "http",

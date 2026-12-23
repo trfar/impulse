@@ -3,8 +3,9 @@
 use crate::app::events::{Command, Result};
 use crate::app::{index_route, scan};
 use crossbeam_channel::Sender;
-use impulse_core::SourceId;
+use impulse_core::{HitKind, SearchHit, SourceId};
 use impulse_index::LibraryIndex;
+use impulse_sdk::SearchIndex;
 use impulse_server::{
     ClientInfo, CredentialStore, JellyfinClient, JellyfinError, ReqwestNet, StoredCredentials,
 };
@@ -69,6 +70,16 @@ pub fn spawn(
             // Shared with background scan tasks (mutex held only synchronously).
             let index: Option<Arc<Mutex<LibraryIndex>>> =
                 open_index().map(|i| Arc::new(Mutex::new(i)));
+            // Local search index, built lazily from the SQLite index and
+            // rebuilt when the source changes or a scan re-marks it synced.
+            // `search_built` records (source, synced-meta value) at build
+            // time so a finished scan invalidates it without extra plumbing.
+            let mut search_index: Option<SearchIndex> = None;
+            let mut search_built: Option<(SourceId, Option<String>)> = None;
+            // Tracks from server-side fallback searches, keyed by id, so
+            // their hits can still be opened without a local index row.
+            let mut fallback_tracks: std::collections::HashMap<String, impulse_core::Track> =
+                std::collections::HashMap::new();
 
             // Command loop. `recv().await` yields to the executor while waiting,
             // so spawned tasks — the audio feeder, background scans — keep being
@@ -359,11 +370,47 @@ pub fn spawn(
                         }
                     }
 
-                    Command::Search { query } => {
-                        if let Some(c) = client.clone() {
+                    Command::Search { query, generation } => {
+                        // Local fuzzy search over the SQLite-backed index when
+                        // it has rows; server search (tracks only) otherwise.
+                        let mut local_hits: Option<Vec<SearchHit>> = None;
+                        if let (Some(c), Some(idx)) = (client.clone(), index.as_ref()) {
+                            let source = c.source().clone();
+                            let synced = idx.lock().ok().and_then(|i| {
+                                i.get_meta(&index_route::synced_key(&source)).ok().flatten()
+                            });
+                            let stale =
+                                search_built.as_ref() != Some(&(source.clone(), synced.clone()));
+                            if stale {
+                                search_index = build_search_index(idx, &source);
+                                search_built = Some((source.clone(), synced));
+                            }
+                            if let Some(idx_search) = search_index.as_mut() {
+                                if !idx_search.is_empty() {
+                                    local_hits = Some(idx_search.search(&query, 20));
+                                }
+                            }
+                        }
+                        if let Some(hits) = local_hits {
+                            let _ = result_tx.send(Result::SearchHits { hits, generation });
+                        } else if let Some(c) = client.clone() {
                             match c.search(&query, 0, 50).await {
                                 Ok(tracks) => {
-                                    let _ = result_tx.send(Result::SearchResults { tracks });
+                                    let hits = tracks
+                                        .iter()
+                                        .map(|t| {
+                                            fallback_tracks
+                                                .insert(t.id.as_str().to_string(), t.clone());
+                                            SearchHit {
+                                                kind: HitKind::Track,
+                                                id: t.id.clone(),
+                                                title: t.title.clone(),
+                                                subtitle: format!("{} — {}", t.artist, t.album),
+                                                score: 0,
+                                            }
+                                        })
+                                        .collect();
+                                    let _ = result_tx.send(Result::SearchHits { hits, generation });
                                 }
                                 Err(e) => {
                                     let _ = result_tx.send(classify_err(&mut client, &store, e));
@@ -373,6 +420,46 @@ pub fn spawn(
                             let _ = result_tx.send(Result::Err {
                                 error: "Not authenticated".to_string(),
                             });
+                        }
+                    }
+
+                    Command::OpenSearchHit { kind, id } => {
+                        let source = client.as_ref().map(|c| c.source().clone());
+                        let resolved = match (source, index.as_ref()) {
+                            (Some(source), Some(idx)) => idx.lock().ok().and_then(|i| match kind {
+                                HitKind::Album => i
+                                    .album_by_id(&source, &id)
+                                    .ok()
+                                    .flatten()
+                                    .map(|a| Result::OpenAlbum { album: a }),
+                                HitKind::Artist => i
+                                    .artist_by_id(&source, &id)
+                                    .ok()
+                                    .flatten()
+                                    .map(|a| Result::OpenArtist { artist: a }),
+                                HitKind::Track => i
+                                    .track_by_id(&source, &id)
+                                    .ok()
+                                    .flatten()
+                                    .map(|t| Result::PlaySearchTrack { track: t }),
+                            }),
+                            _ => None,
+                        };
+                        let resolved = resolved.or_else(|| {
+                            (kind == HitKind::Track)
+                                .then(|| fallback_tracks.get(&id).cloned())
+                                .flatten()
+                                .map(|t| Result::PlaySearchTrack { track: t })
+                        });
+                        match resolved {
+                            Some(result) => {
+                                let _ = result_tx.send(result);
+                            }
+                            None => {
+                                let _ = result_tx.send(Result::Err {
+                                    error: "Search result unavailable".to_string(),
+                                });
+                            }
                         }
                     }
 
@@ -466,6 +553,28 @@ pub fn spawn(
             }
         });
     });
+}
+
+/// Build the in-memory fuzzy search index from the local SQLite index.
+/// Returns `None` when the index is empty or unreadable (caller falls back
+/// to a server search). The mutex is held only for the synchronous reads.
+fn build_search_index(index: &Arc<Mutex<LibraryIndex>>, source: &SourceId) -> Option<SearchIndex> {
+    let guard = index.lock().ok()?;
+    let mut search = SearchIndex::new();
+    for album in guard.all_albums(source).ok()? {
+        search.add_album(&album);
+    }
+    for artist in guard.all_artists(source).ok()? {
+        search.add_artist(&artist);
+    }
+    for track in guard.all_tracks(source).ok()? {
+        search.add_track(&track);
+    }
+    if search.is_empty() {
+        None
+    } else {
+        Some(search)
+    }
 }
 
 /// Run a library scan on its own dedicated thread + tokio runtime. The scan

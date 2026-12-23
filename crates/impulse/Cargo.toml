@@ -13,6 +13,8 @@ path = "src/main.rs"
 # Native Wayland + X11 backends, no winit. Active maintenance by Zed team.
 gpui-ce = { git = "https://github.com/gpui-ce/gpui-ce", rev = "3cc9f6cccf39da255db21793466fe3271bf68df4" }
 gpui-platform = { git = "https://github.com/gpui-ce/gpui-ce", rev = "3cc9f6cccf39da255db21793466fe3271bf68df4", package = "gpui_ce_platform", features = ["wayland"] }
+# Text input element for the search palette (same pinned rev as gpui-ce).
+gpui-ce-elements = { git = "https://github.com/gpui-ce/gpui-ce", rev = "3cc9f6cccf39da255db21793466fe3271bf68df4", package = "gpui_ce_elements" }
 
 # Engine crates (frozen — UI adapts to engine, never reverse)
 impulse-core.workspace = true

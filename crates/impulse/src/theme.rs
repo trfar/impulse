@@ -14,7 +14,6 @@ pub enum Page {
     Tracks,
     Albums,
     Artists,
-    Search,
     Settings,
     /// Album detail view — shows tracks for the selected album.
     AlbumDetail,

@@ -58,8 +58,14 @@ pub enum Command {
     /// readiness arrives as [`Result::StreamReady`]. The track is boxed so the
     /// command enum stays small on the channel.
     StreamTrack { track: Box<Track>, buffer_kb: u32 },
-    /// Search for tracks, albums, or artists.
-    Search { query: String },
+    /// Search for tracks, albums, or artists. `generation` identifies the
+    /// keystroke batch; stale results are dropped by the handler.
+    Search { query: String, generation: u64 },
+    /// Open a search hit by id, resolved from the local index.
+    OpenSearchHit {
+        kind: impulse_core::HitKind,
+        id: String,
+    },
     /// Scan the library in the background and refresh the local index. `full`
     /// clears the source's rows first (reconciling server-side deletions).
     Scan { full: bool },
@@ -105,8 +111,17 @@ pub enum Result {
     TracksLoaded { tracks: Vec<Track>, total: u32 },
     /// More library tracks appended after a paginated fetch (infinite scroll).
     TracksAppended { tracks: Vec<Track> },
-    /// Search results.
-    SearchResults { tracks: Vec<Track> },
+    /// Search hits for a generation (see [`Command::Search`]).
+    SearchHits {
+        hits: Vec<impulse_core::SearchHit>,
+        generation: u64,
+    },
+    /// A search hit resolved to an album; open its detail page.
+    OpenAlbum { album: Album },
+    /// A search hit resolved to an artist; open its detail page.
+    OpenArtist { artist: Artist },
+    /// A search hit resolved to a track; play it.
+    PlaySearchTrack { track: Track },
     /// Background scan progress: `done` items ingested out of `total` estimated
     /// (`total` is 0 while the walk has not reached a counted page).
     ScanProgress { done: u32, total: u32 },

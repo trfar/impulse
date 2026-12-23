@@ -12,12 +12,13 @@ use crate::icons;
 use crate::now_playing::NowPlaying;
 use crate::player_bar::PlayerBar;
 use crate::queue_panel::QueuePanel;
+use crate::search_palette::SearchPalette;
 use crate::theme::Theme;
 use gpui::context::AppContextEntity;
 use gpui::{
-    div, image_cache, img, list, px, uniform_list, Context, Entity, FontWeight, InteractiveElement,
-    IntoElement, KeystrokeEvent, ListAlignment, ListState, ParentElement, Render,
-    StatefulInteractiveElement, Styled, StyledImage, Window,
+    div, image_cache, img, px, uniform_list, Context, Entity, FontWeight, InteractiveElement,
+    IntoElement, KeystrokeEvent, ParentElement, Render, StatefulInteractiveElement, Styled,
+    StyledImage, Window,
 };
 
 /// Layout constants (px), sized for the ~1.2× UI scale.
@@ -136,13 +137,6 @@ fn track_cols(table: TrackTable, window_w: f32, sidebar_open: bool) -> TrackCols
         },
         duration: unit * 0.6,
     }
-}
-
-/// Total width of a search/album row (the list's content width): window width
-/// minus sidebar minus the tracks-page root padding (29 * 2).
-fn track_row_width(window_w: f32, sidebar_open: bool) -> f32 {
-    let sidebar = if sidebar_open { SIDEBAR_WIDTH } else { 0.0 };
-    (window_w - sidebar - 58.0).max(300.0)
 }
 
 /// Where an added track lands in the play queue.
@@ -311,8 +305,8 @@ pub struct Shell {
     now_playing: Entity<NowPlaying>,
     /// Collapsible queue panel (player mode).
     queue_panel: Entity<QueuePanel>,
-    /// Virtualized list states (only visible rows are laid out per frame).
-    search_list: ListState,
+    /// Keybind search palette (`s`), rendered on top while open.
+    search_palette: Entity<SearchPalette>,
 }
 
 impl Shell {
@@ -323,8 +317,29 @@ impl Shell {
         hi_res_image_cache: Entity<BoundedImageCache>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let search_controller = controller.clone();
+        let header = cx.new(|cx| crate::header::Header::new(app_state.clone(), cx));
+        let sidebar =
+            cx.new(|cx| crate::sidebar::Sidebar::new(controller.clone(), app_state.clone(), cx));
+        let player_bar = cx.new(|cx| PlayerBar::new(controller.clone(), app_state.clone(), cx));
+        let now_playing = cx.new(|cx| {
+            NowPlaying::new(
+                controller.clone(),
+                app_state.clone(),
+                hi_res_image_cache.clone(),
+                cx,
+            )
+        });
+        let queue_panel = cx.new(|cx| QueuePanel::new(controller.clone(), app_state.clone(), cx));
+        let search_palette =
+            cx.new(|cx| SearchPalette::new(controller.clone(), app_state.clone(), cx));
+
+        // Keystroke router: help dialog, login form, search palette (`s`),
+        // and the `?` help toggle. The palette's text input owns typing via
+        // the platform input handler; this router only owns open/close,
+        // selection movement, and activation.
         let login_controller = controller.clone();
+        let key_controller = controller.clone();
+        let palette_entity = search_palette.clone();
         cx.observe_keystrokes(
             move |_: &mut Shell,
                   event: &KeystrokeEvent,
@@ -332,6 +347,45 @@ impl Shell {
                   cx: &mut Context<Shell>| {
                 let mods = &event.keystroke.modifiers;
                 if mods.control || mods.alt || mods.platform {
+                    return;
+                }
+                let palette_open = cx
+                    .try_read_global::<AppState>()
+                    .map(|s| s.search_open)
+                    .unwrap_or(false);
+                if palette_open {
+                    match event.keystroke.key.as_str() {
+                        "escape" => SearchPalette::close(cx),
+                        "up" => {
+                            if let Some(mut s) = cx.try_mut_global::<AppState>() {
+                                s.search_selected = s.search_selected.saturating_sub(1);
+                                s.dirty.search_changed = true;
+                            }
+                        }
+                        "down" => {
+                            if let Some(mut s) = cx.try_mut_global::<AppState>() {
+                                let max = crate::search_palette::display_order(&s.search_hits)
+                                    .len()
+                                    .saturating_sub(1);
+                                s.search_selected = (s.search_selected + 1).min(max);
+                                s.dirty.search_changed = true;
+                            }
+                        }
+                        "enter" => {
+                            let hit = cx.try_read_global::<AppState>().and_then(|s| {
+                                let order = crate::search_palette::display_order(&s.search_hits);
+                                order
+                                    .get(s.search_selected.min(order.len().saturating_sub(1)))
+                                    .and_then(|ix| s.search_hits.get(*ix))
+                                    .map(|h| (h.kind, h.id.as_str().to_string()))
+                            });
+                            if let Some((kind, id)) = hit {
+                                SearchPalette::close(cx);
+                                key_controller.open_search_hit(kind, id);
+                            }
+                        }
+                        _ => {}
+                    }
                     return;
                 }
                 if event.keystroke.key.as_str() == "escape" {
@@ -406,58 +460,25 @@ impl Shell {
                     }
                     return;
                 }
-                let on_search = cx
-                    .try_read_global::<AppState>()
-                    .map(|s| s.page == crate::theme::Page::Search)
-                    .unwrap_or(false);
-                if !on_search {
-                    if event.keystroke.key_char.as_deref() == Some("?") {
-                        if let Some(mut s) = cx.try_mut_global::<AppState>() {
-                            s.help_open = !s.help_open;
-                        }
+                if event.keystroke.key_char.as_deref() == Some("?") {
+                    if let Some(mut s) = cx.try_mut_global::<AppState>() {
+                        s.help_open = !s.help_open;
                     }
                     return;
                 }
-                if let Some(ch) = &event.keystroke.key_char {
-                    if let Some(mut state) = cx.try_mut_global::<AppState>() {
-                        state.search_query.push_str(ch);
+                // `s` opens the search palette (anywhere in the library).
+                if event.keystroke.key_char.as_deref() == Some("s") {
+                    let help_open = cx
+                        .try_read_global::<AppState>()
+                        .map(|s| s.help_open)
+                        .unwrap_or(false);
+                    if !help_open {
+                        palette_entity.update(cx, |palette, cx| palette.open(cx));
                     }
-                    return;
-                }
-                match event.keystroke.key.as_str() {
-                    "backspace" => {
-                        if let Some(mut state) = cx.try_mut_global::<AppState>() {
-                            state.search_query.pop();
-                        }
-                    }
-                    "enter" => {
-                        if let Some(mut state) = cx.try_mut_global::<AppState>() {
-                            let query = state.search_query.clone();
-                            if !query.is_empty() && !state.search_loading {
-                                state.search_loading = true;
-                                search_controller.search(query);
-                            }
-                        }
-                    }
-                    _ => {}
                 }
             },
         )
         .detach();
-
-        let header = cx.new(|cx| crate::header::Header::new(app_state.clone(), cx));
-        let sidebar =
-            cx.new(|cx| crate::sidebar::Sidebar::new(controller.clone(), app_state.clone(), cx));
-        let player_bar = cx.new(|cx| PlayerBar::new(controller.clone(), app_state.clone(), cx));
-        let now_playing = cx.new(|cx| {
-            NowPlaying::new(
-                controller.clone(),
-                app_state.clone(),
-                hi_res_image_cache.clone(),
-                cx,
-            )
-        });
-        let queue_panel = cx.new(|cx| QueuePanel::new(controller.clone(), app_state.clone(), cx));
 
         // Register LAST among the AppState observers: this one consumes the
         // dirty flags (it resets them wholesale once it has decided whether the
@@ -472,6 +493,8 @@ impl Shell {
                 let mut need_load_albums = None;
                 let mut need_load_artists = false;
                 let mut need_load_tracks = None;
+                let mut need_load_album_tracks = None;
+                let mut need_play_track = None;
 
                 // Check if we need to re-render based on dirty flags.
                 // Position/volume changes only affect the player bar, which is always visible,
@@ -480,6 +503,15 @@ impl Shell {
                 let mut should_notify = false;
 
                 entity.update(cx, |state, _| {
+                    // One-shot actions queued by the result handler (search
+                    // hit activation): take them out of state for dispatch
+                    // after this borrow ends.
+                    if let Some(id) = state.pending_album_tracks.take() {
+                        need_load_album_tracks = Some(id);
+                    }
+                    if let Some(track) = state.pending_play_track.take() {
+                        need_play_track = Some(track);
+                    }
                     // Check for data loading needs (only when authenticated).
                     if state.auth_state == crate::app::state::AuthState::LoggedIn {
                         if state.libraries.is_empty() && !state.loading_libraries {
@@ -540,6 +572,7 @@ impl Shell {
                         || state.dirty.loading_changed
                         || state.dirty.error_changed
                         || state.dirty.auth_changed
+                        || state.dirty.search_changed
                     {
                         should_notify = true;
                     }
@@ -565,12 +598,6 @@ impl Shell {
                             crate::theme::Page::Artists => {
                                 // Artists page needs artists_changed.
                                 if state.dirty.artists_changed {
-                                    should_notify = true;
-                                }
-                            }
-                            crate::theme::Page::Search => {
-                                // Search page needs search_changed.
-                                if state.dirty.search_changed {
                                     should_notify = true;
                                 }
                             }
@@ -608,6 +635,12 @@ impl Shell {
                 if let Some(lib_id) = need_load_tracks {
                     controller.load_library_tracks(lib_id, 0, 100);
                 }
+                if let Some(album_id) = need_load_album_tracks {
+                    controller.load_album_tracks(album_id);
+                }
+                if let Some(track) = need_play_track {
+                    stream_now(&controller, track, cx);
+                }
 
                 if should_notify {
                     cx.notify();
@@ -624,7 +657,7 @@ impl Shell {
             player_bar,
             now_playing,
             queue_panel,
-            search_list: ListState::new(0, ListAlignment::Top, px(240.0)),
+            search_palette,
         }
     }
 
@@ -641,7 +674,6 @@ impl Shell {
             Page::Tracks => self.tracks_page(theme, state, window_w),
             Page::Albums => self.albums_page(theme, state, window_w),
             Page::Artists => self.artists_page(theme, state, window_w),
-            Page::Search => self.search_page(theme, state, window_w),
             Page::Settings => self.settings_page(theme, state),
             Page::AlbumDetail => self.album_detail_page(theme, state, window_w),
             Page::ArtistDetail => self.artist_detail_page(theme, state, window_w),
@@ -1248,130 +1280,6 @@ impl Shell {
                     .text_color(theme.comment)
                     .child("No artists found."),
             );
-        }
-
-        root
-    }
-
-    fn search_page(&mut self, theme: Theme, state: &AppState, window_w: f32) -> gpui::Div {
-        let mut root = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .p(px(29.0))
-            .gap_4()
-            .child(
-                div()
-                    .text_size(px(31.0))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(theme.fg)
-                    .child("Search"),
-            )
-            .child(
-                div()
-                    .text_size(px(17.0))
-                    .text_color(theme.fg_dim)
-                    .child("Find tracks in your library"),
-            );
-
-        let search_input = div()
-            .id("search-input")
-            .flex()
-            .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .bg(theme.bg1)
-                    .text_color(if state.search_query.is_empty() {
-                        theme.comment
-                    } else {
-                        theme.fg
-                    })
-                    .child(if state.search_query.is_empty() {
-                        "Type to search…".to_string()
-                    } else {
-                        state.search_query.clone()
-                    }),
-            )
-            .child(
-                div()
-                    .id("search-button")
-                    .px_4()
-                    .py_2()
-                    .rounded_md()
-                    .bg(theme.ember)
-                    .cursor_pointer()
-                    .text_color(theme.bg_deep)
-                    .font_weight(FontWeight::MEDIUM)
-                    .on_click({
-                        let controller = self.controller.clone();
-                        move |_, _, cx| {
-                            if let Some(mut state) = cx.try_mut_global::<AppState>() {
-                                let query = state.search_query.clone();
-                                if !query.is_empty() && !state.search_loading {
-                                    state.search_loading = true;
-                                    controller.search(query);
-                                }
-                            }
-                        }
-                    })
-                    .child("Search"),
-            );
-
-        root = root.child(search_input);
-
-        if state.search_loading {
-            root = root.child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(theme.fg_dim)
-                    .child("Searching..."),
-            );
-        } else if state.search_results.is_empty() {
-            root = root.child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(theme.comment)
-                    .child("Enter a search query above"),
-            );
-        } else {
-            let results_len = state.search_results.len();
-            if self.search_list.item_count() != results_len {
-                self.search_list.reset(results_len);
-            }
-            let controller = self.controller.clone();
-            let row_w = track_row_width(window_w, state.sidebar_open);
-            let results = list(self.search_list.clone(), move |ix, _window, cx| {
-                if let Some(s) = cx.try_read_global::<AppState>() {
-                    if let Some(track) = s.search_results.get(ix) {
-                        let playing = s
-                            .current_track
-                            .as_ref()
-                            .map(|t| t.id == track.id)
-                            .unwrap_or(false);
-                        return Shell::track_row(
-                            theme,
-                            controller.clone(),
-                            ix,
-                            track,
-                            playing,
-                            row_w,
-                        )
-                        .into_any_element();
-                    }
-                }
-                div().into_any_element()
-            });
-            root = root.child(results.flex_1().w_full());
         }
 
         root
@@ -1995,102 +1903,6 @@ impl Shell {
             )
     }
 
-    fn track_row(
-        theme: Theme,
-        controller: Controller,
-        idx: usize,
-        track: &impulse_core::Track,
-        playing: bool,
-        row_w: f32,
-    ) -> impl IntoElement {
-        let track_clone = track.clone();
-
-        let (row_bg, title_color) = if playing {
-            (theme.bg2, theme.ember)
-        } else {
-            (theme.bg1, theme.fg)
-        };
-
-        div()
-            .id(("track-row", idx))
-            .flex()
-            .w(px(row_w))
-            .items_center()
-            .gap_3()
-            .px_3()
-            .py_2()
-            .rounded_md()
-            .bg(row_bg)
-            .cursor_pointer()
-            .hover_style(|style| style.bg(theme.bg2))
-            .on_click(move |_, _, cx| {
-                let (queue, index, buffer_kb) = cx
-                    .try_read_global::<AppState>()
-                    .map(|s| {
-                        (
-                            s.play_queue.clone(),
-                            s.play_queue.iter().position(|t| t.id == track_clone.id),
-                            s.stream_buffer_kb,
-                        )
-                    })
-                    .unwrap_or((Vec::new(), None, 1048));
-
-                crate::app::engine::with(|engine| {
-                    engine.set_queue(queue);
-                    if let Some(i) = index {
-                        engine.queue_mut().play_at(i);
-                    }
-                });
-                if let Some(mut state) = cx.try_mut_global::<AppState>() {
-                    state.buffering = true;
-                    state.current_track = Some(track_clone.clone());
-                }
-                controller.stream_track(track_clone.clone(), buffer_kb);
-            })
-            .child(
-                div()
-                    .w(px(29.0))
-                    .text_size(px(14.0))
-                    .text_color(theme.fg_dim)
-                    .child(format!("{}", idx + 1)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .w(px(row_w
-                        - 29.0
-                        - 90.0
-                        - 28.8
-                        - 28.8
-                        - QUEUE_BTN_COL_W
-                        - COL_GAP))
-                    .child(
-                        div()
-                            .text_size(px(17.0))
-                            .text_color(title_color)
-                            .child(track.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(14.0))
-                            .text_color(theme.fg_dim)
-                            .child(track.artist.clone()),
-                    ),
-            )
-            .child(queue_add_buttons(theme, idx, track))
-            .child(
-                div()
-                    .w(px(90.0))
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .text_size(px(14.0))
-                    .text_color(theme.fg_dim)
-                    .child(format_duration(track.duration)),
-            )
-    }
-
     fn login_form(&self, theme: Theme, state: &AppState) -> gpui::Div {
         use crate::app::state::AuthState;
 
@@ -2324,6 +2136,11 @@ impl Render for Shell {
         // Modal keybinds dialog (header `?` button) on top of everything.
         if state.help_open {
             root = root.child(crate::help_dialog::view(theme));
+        }
+
+        // Search palette (`s`) above everything else.
+        if state.search_open {
+            root = root.child(self.search_palette.clone());
         }
 
         // Scope every `img` below to the LRU-bounded cache instead of the

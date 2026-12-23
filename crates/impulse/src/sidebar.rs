@@ -43,7 +43,6 @@ impl Sidebar {
             Page::Tracks => 1,
             Page::Albums => 2,
             Page::Artists => 3,
-            Page::Search => 5,
             Page::Settings => 6,
             Page::AlbumDetail => 7,
             Page::ArtistDetail => 8,
@@ -112,23 +111,6 @@ impl Render for Sidebar {
             .bg(theme.bg0)
             .px_2()
             .gap_2();
-
-        // Search box
-        let search_box = div()
-            .id("sidebar-search")
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .py(px(6.0))
-            .rounded(px(6.0))
-            .bg(theme.bg1)
-            .text_size(px(13.0))
-            .text_color(theme.fg_dim)
-            .child(icons::icon(icons::SEARCH, 14.0, theme.fg_dim))
-            .child("Search…");
-
-        sidebar = sidebar.child(search_box);
 
         // Navigation
         sidebar = sidebar.child(
