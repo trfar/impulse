@@ -41,6 +41,8 @@ pub enum Command {
     LoadMoreArtists { offset: u32, limit: u32 },
     /// Load tracks for an album.
     LoadAlbumTracks { album_id: String },
+    /// Load an artist's albums (by `albumArtistIds`, server-side).
+    LoadArtistAlbums { artist_id: String },
     /// Load all tracks in a library (Tracks page).
     LoadLibraryTracks {
         library_id: String,
@@ -106,6 +108,11 @@ pub enum Result {
     AlbumTracksLoaded {
         album_id: String,
         tracks: Vec<Track>,
+    },
+    /// An artist's albums loaded (see [`Command::LoadArtistAlbums`]).
+    ArtistAlbumsLoaded {
+        artist_id: String,
+        albums: Vec<Album>,
     },
     /// Library tracks loaded (Tracks page initial load).
     TracksLoaded { tracks: Vec<Track>, total: u32 },

@@ -27,7 +27,8 @@ use crossbeam_channel::unbounded;
 use gpui::LinuxWindowBackground;
 use gpui::{
     context::{AppContextEntity, AppContextGlobal},
-    px, size, App, Bounds, Size, WindowBounds, WindowDecorations, WindowKind, WindowOptions,
+    px, size, App, Bounds, Size, TitlebarOptions, WindowBounds, WindowDecorations, WindowKind,
+    WindowOptions,
 };
 use gpui_platform::application;
 use http_client::ReqwestHttpClient;
@@ -396,12 +397,22 @@ fn main() {
                 ))),
                 app_id: Some(String::from("impulse")),
                 focus: true,
-                titlebar: None,
+                // A transparent titlebar (not `None`): GPUI only adds the
+                // Resizable style-mask flag when a titlebar is present, so
+                // `None` makes the window server reject every resize and
+                // window managers (Hammerspoon) can only move it, never tile.
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Impulse".into()),
+                    appears_transparent: true,
+                    traffic_light_position: None,
+                }),
                 kind: WindowKind::Normal,
                 is_resizable: true,
                 window_decorations: Some(WindowDecorations::Client),
                 window_min_size: Some(Size {
-                    width: px(880.0),
+                    // 720 fits a half-screen column on the 1512pt built-in
+                    // display (754px); 880 overflowed the right edge when tiled.
+                    width: px(720.0),
                     height: px(560.0),
                 }),
                 #[cfg(any(target_os = "linux", target_os = "freebsd"))]

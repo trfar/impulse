@@ -18,7 +18,7 @@ use gpui::context::AppContextEntity;
 use gpui::{
     div, image_cache, img, point, px, uniform_list, Bounds, Context, Entity, FontWeight,
     InteractiveElement, IntoElement, KeystrokeEvent, MouseButton, ParentElement, Pixels, Point,
-    Render, StatefulInteractiveElement, Styled, StyledImage, UniformListDecoration,
+    Render, ScrollStrategy, StatefulInteractiveElement, Styled, StyledImage, UniformListDecoration,
     UniformListScrollHandle, Window,
 };
 use std::cell::RefCell;
@@ -504,6 +504,9 @@ pub struct Shell {
     albums_scroll: UniformListScrollHandle,
     artists_scroll: UniformListScrollHandle,
     tracks_scroll: UniformListScrollHandle,
+    /// Scroll position for the AlbumDetail track list (keyboard nav
+    /// scrolls the selected row into view).
+    album_tracks_scroll: UniformListScrollHandle,
     /// In-progress scrollbar-thumb drags, one per paged list. Lives on
     /// the Shell (not the decoration) so a re-render mid-drag does
     /// not drop the drag.
@@ -544,9 +547,9 @@ impl Shell {
         let key_controller = controller.clone();
         let palette_entity = search_palette.clone();
         cx.observe_keystrokes(
-            move |_: &mut Shell,
+            move |shell: &mut Shell,
                   event: &KeystrokeEvent,
-                  _: &mut Window,
+                  window: &mut Window,
                   cx: &mut Context<Shell>| {
                 let mods = &event.keystroke.modifiers;
                 if mods.control || mods.alt || mods.platform {
@@ -599,6 +602,25 @@ impl Shell {
                     if open {
                         if let Some(mut s) = cx.try_mut_global::<AppState>() {
                             s.help_open = false;
+                        }
+                        return;
+                    }
+                    // Detail pages go back one level (album → the page it
+                    // was opened from; artist → the Artists list).
+                    if let Some(mut s) = cx.try_mut_global::<AppState>() {
+                        match s.page {
+                            crate::theme::Page::AlbumDetail | crate::theme::Page::ArtistDetail => {
+                                if !s.go_back() {
+                                    s.page = match s.page {
+                                        crate::theme::Page::AlbumDetail => {
+                                            crate::theme::Page::Albums
+                                        }
+                                        _ => crate::theme::Page::Artists,
+                                    };
+                                    s.dirty.page_changed = true;
+                                }
+                            }
+                            _ => {}
                         }
                     }
                     return;
@@ -663,6 +685,131 @@ impl Shell {
                     }
                     return;
                 }
+                // Detail-page keyboard navigation: arrows move the
+                // selection (grid-aware on the artist page), Enter
+                // activates it. Esc is handled above (back one level).
+                {
+                    use crate::theme::Page;
+                    let page = cx
+                        .try_read_global::<AppState>()
+                        .map(|s| s.page)
+                        .unwrap_or(Page::Home);
+                    let key = event.keystroke.key.as_str();
+                    match page {
+                        Page::ArtistDetail => match key {
+                            "left" | "right" | "up" | "down" => {
+                                let cols = {
+                                    let width = window.viewport_size().width.as_f32();
+                                    let sidebar = cx
+                                        .try_read_global::<AppState>()
+                                        .map(|s| if s.sidebar_open { SIDEBAR_WIDTH } else { 0.0 })
+                                        .unwrap_or(0.0);
+                                    grid_cols(
+                                        (width - sidebar - 58.0).max(GRID_CARD_MIN_W),
+                                        ALBUM_GRID_GAP,
+                                    )
+                                    .max(1)
+                                };
+                                let delta: isize = match key {
+                                    "left" => -1,
+                                    "right" => 1,
+                                    "up" => -(cols as isize),
+                                    _ => cols as isize,
+                                };
+                                if let Some(mut s) = cx.try_mut_global::<AppState>() {
+                                    let len = if s.artist_albums_for.is_some() {
+                                        s.artist_albums.len()
+                                    } else {
+                                        0
+                                    };
+                                    if len > 0 {
+                                        let next = (s.artist_album_selected as isize + delta)
+                                            .clamp(0, len as isize - 1)
+                                            as usize;
+                                        s.artist_album_selected = next;
+                                        s.dirty.albums_changed = true;
+                                    }
+                                }
+                            }
+                            "enter" => {
+                                let album = cx.try_read_global::<AppState>().and_then(|s| {
+                                    if s.artist_albums_for.is_some() {
+                                        s.artist_albums.get(s.artist_album_selected).cloned()
+                                    } else {
+                                        None
+                                    }
+                                });
+                                if let Some(album) = album {
+                                    let album_id = album.id.0.clone();
+                                    if let Some(mut s) = cx.try_mut_global::<AppState>() {
+                                        s.open_album(album);
+                                        if !s.loading_tracks {
+                                            s.loading_tracks = true;
+                                            key_controller.load_album_tracks(album_id.clone());
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        },
+                        Page::AlbumDetail => match key {
+                            "up" | "down" => {
+                                let delta: isize = if key == "up" { -1 } else { 1 };
+                                let new_sel = cx.try_mut_global::<AppState>().and_then(|mut s| {
+                                    let len = s
+                                        .selected_album
+                                        .as_ref()
+                                        .and_then(|a| s.tracks_cache.get(a.id.as_str()))
+                                        .map(|v| v.len())
+                                        .unwrap_or(0);
+                                    if len == 0 {
+                                        return None;
+                                    }
+                                    let next = (s.album_track_selected as isize + delta)
+                                        .clamp(0, len as isize - 1)
+                                        as usize;
+                                    s.album_track_selected = next;
+                                    s.dirty.tracks_changed = true;
+                                    Some(next)
+                                });
+                                if let Some(next) = new_sel {
+                                    shell
+                                        .album_tracks_scroll
+                                        .scroll_to_item(next, ScrollStrategy::Nearest);
+                                }
+                            }
+                            "enter" => {
+                                let picked = cx.try_read_global::<AppState>().and_then(|s| {
+                                    let all = s
+                                        .selected_album
+                                        .as_ref()
+                                        .and_then(|a| s.tracks_cache.get(a.id.as_str()))
+                                        .cloned()
+                                        .unwrap_or_default();
+                                    all.get(s.album_track_selected)
+                                        .cloned()
+                                        .map(|track| (track, all, s.stream_buffer_kb))
+                                });
+                                if let Some((track, queue, buffer_kb)) = picked {
+                                    let index = queue.iter().position(|t| t.id == track.id);
+                                    crate::app::engine::with(|engine| {
+                                        engine.set_queue(queue);
+                                        if let Some(i) = index {
+                                            engine.queue_mut().play_at(i);
+                                        }
+                                    });
+                                    if let Some(mut s) = cx.try_mut_global::<AppState>() {
+                                        s.buffering = true;
+                                        s.current_track = Some(track.clone());
+                                    }
+                                    key_controller.stream_track(track, buffer_kb);
+                                }
+                            }
+                            _ => {}
+                        },
+                        _ => {}
+                    }
+                }
                 if event.keystroke.key_char.as_deref() == Some("?") {
                     if let Some(mut s) = cx.try_mut_global::<AppState>() {
                         s.help_open = !s.help_open;
@@ -697,6 +844,7 @@ impl Shell {
                 let mut need_load_artists = false;
                 let mut need_load_tracks = None;
                 let mut need_load_album_tracks = None;
+                let mut need_load_artist_albums = None;
                 let mut need_play_track = None;
 
                 // Check if we need to re-render based on dirty flags.
@@ -711,6 +859,9 @@ impl Shell {
                     // after this borrow ends.
                     if let Some(id) = state.pending_album_tracks.take() {
                         need_load_album_tracks = Some(id);
+                    }
+                    if let Some(id) = state.pending_artist_albums.take() {
+                        need_load_artist_albums = Some(id);
                     }
                     if let Some(track) = state.pending_play_track.take() {
                         need_play_track = Some(track);
@@ -841,6 +992,9 @@ impl Shell {
                 if let Some(album_id) = need_load_album_tracks {
                     controller.load_album_tracks(album_id);
                 }
+                if let Some(artist_id) = need_load_artist_albums {
+                    controller.load_artist_albums(artist_id);
+                }
                 if let Some(track) = need_play_track {
                     stream_now(&controller, track, cx);
                 }
@@ -864,6 +1018,7 @@ impl Shell {
             albums_scroll: UniformListScrollHandle::new(),
             artists_scroll: UniformListScrollHandle::new(),
             tracks_scroll: UniformListScrollHandle::new(),
+            album_tracks_scroll: UniformListScrollHandle::new(),
             albums_drag: Rc::new(RefCell::new(None)),
             artists_drag: Rc::new(RefCell::new(None)),
             tracks_drag: Rc::new(RefCell::new(None)),
@@ -1025,6 +1180,7 @@ impl Shell {
                                     playing,
                                     cols,
                                     TrackTable::Library,
+                                    false,
                                 )
                                 .into_any_element();
                             }
@@ -1141,6 +1297,7 @@ impl Shell {
     /// number, title, artist, duration — plus the art thumb and album column on
     /// the Tracks page only (redundant inside a single album). Columns match
     /// the header row's widths so everything shares centerlines.
+    #[allow(clippy::too_many_arguments)]
     fn track_table_row(
         theme: Theme,
         controller: Controller,
@@ -1149,6 +1306,7 @@ impl Shell {
         playing: bool,
         cols: TrackCols,
         table: TrackTable,
+        selected: bool,
     ) -> impl IntoElement {
         let track_clone = track.clone();
         let row_id = match table {
@@ -1201,6 +1359,9 @@ impl Shell {
                 controller.stream_track(track_clone.clone(), buffer_kb);
             });
 
+        if selected {
+            row = row.border_1().border_color(theme.ember);
+        }
         row = row.child(
             div()
                 .w(px(28.0))
@@ -1358,6 +1519,7 @@ impl Shell {
                                         controller.clone(),
                                         album,
                                         card_w,
+                                        false,
                                     ));
                                 }
                             }
@@ -1512,7 +1674,12 @@ impl Shell {
                                 .py(px(14.0));
                             if let Some(s) = cx.try_read_global::<AppState>() {
                                 for artist in s.artists.iter().skip(start).take(cols) {
-                                    row = row.child(Self::artist_circle(theme, artist, card_w));
+                                    row = row.child(Self::artist_circle(
+                                        theme,
+                                        controller.clone(),
+                                        artist,
+                                        card_w,
+                                    ));
                                 }
                             }
                             row.into_any_element()
@@ -1890,6 +2057,7 @@ impl Shell {
             // fetch, so there is no "Load more" row.
             let controller = self.controller.clone();
             let album_id = album.id.0.clone();
+            let album_tracks_scroll = self.album_tracks_scroll.clone();
             let list_el = uniform_list(
                 "album-tracks-list",
                 tracks_len,
@@ -1912,6 +2080,7 @@ impl Shell {
                                             playing,
                                             cols,
                                             TrackTable::Album,
+                                            ix == s.album_track_selected,
                                         )
                                         .into_any_element();
                                     }
@@ -1921,7 +2090,8 @@ impl Shell {
                         })
                         .collect::<Vec<_>>()
                 },
-            );
+            )
+            .track_scroll(&album_tracks_scroll);
 
             root = root.child(
                 div()
@@ -1951,12 +2121,16 @@ impl Shell {
             }
         };
 
-        let artist_albums: Vec<_> = state
-            .albums
-            .iter()
-            .filter(|a| a.artist == artist.name)
-            .cloned()
-            .collect();
+        // Albums fetched by `albumArtistIds` for this artist. Only trust
+        // the list when it belongs to the selected artist; while loading
+        // (or after a stale response) show the spinner, never a false
+        // "no albums" from an unrelated list.
+        let albums_for_artist = state.artist_albums_for.as_deref() == Some(artist.id.as_str());
+        let artist_albums: Vec<_> = if albums_for_artist {
+            state.artist_albums.clone()
+        } else {
+            Vec::new()
+        };
 
         let mut root = div().flex().flex_col().flex_1().p(px(29.0)).gap_4().child(
             div()
@@ -1977,7 +2151,10 @@ impl Shell {
                         .text_color(theme.fg)
                         .on_click(|_, _, cx| {
                             if let Some(mut state) = cx.try_mut_global::<AppState>() {
-                                state.page = crate::theme::Page::Artists;
+                                if !state.go_back() {
+                                    state.page = crate::theme::Page::Artists;
+                                    state.dirty.page_changed = true;
+                                }
                             }
                         })
                         .child(icons::icon(icons::ARROW_LEFT, 16.0, theme.fg))
@@ -1992,7 +2169,17 @@ impl Shell {
                 ),
         );
 
-        if artist_albums.is_empty() {
+        if state.loading_artist_albums || !albums_for_artist {
+            root = root.child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(theme.fg_dim)
+                    .child("Loading albums..."),
+            );
+        } else if artist_albums.is_empty() {
             root = root.child(
                 div()
                     .flex_1()
@@ -2010,18 +2197,23 @@ impl Shell {
             };
             let avail = (window_w - sidebar - 58.0).max(GRID_CARD_MIN_W);
             let card_w = grid_tile_w(avail, ALBUM_GRID_GAP);
-            let grid =
-                div()
-                    .id("artist-albums")
-                    .flex()
-                    .flex_wrap()
-                    .gap_4()
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .content_start()
-                    .children(artist_albums.iter().map(|album| {
-                        Self::album_card(theme, self.controller.clone(), album, card_w)
-                    }));
+            let grid = div()
+                .id("artist-albums")
+                .flex()
+                .flex_wrap()
+                .gap_4()
+                .flex_1()
+                .overflow_y_scroll()
+                .content_start()
+                .children(artist_albums.iter().enumerate().map(|(ix, album)| {
+                    Self::album_card(
+                        theme,
+                        self.controller.clone(),
+                        album,
+                        card_w,
+                        ix == state.artist_album_selected,
+                    )
+                }));
             root = root.child(grid);
         }
 
@@ -2035,6 +2227,7 @@ impl Shell {
         controller: Controller,
         album: &impulse_core::Album,
         card_w: f32,
+        selected: bool,
     ) -> impl IntoElement {
         let year_text = album
             .year
@@ -2050,7 +2243,7 @@ impl Shell {
         // the artwork grows proportionally with it on the 6-across grid.
         let scale = card_w / 216.0;
 
-        div()
+        let mut card = div()
             .id(album_id.clone())
             .w(px(card_w))
             .flex()
@@ -2059,89 +2252,104 @@ impl Shell {
             .cursor_pointer()
             .on_click(move |_, _, cx| {
                 if let Some(mut state) = cx.try_mut_global::<AppState>() {
-                    if let Some(found) = state.albums.iter().find(|a| a.id.0 == album_id).cloned() {
-                        state.selected_album = Some(found);
-                        state.page = crate::theme::Page::AlbumDetail;
+                    // The card may live on the Albums grid or on an artist
+                    // detail page; look it up in both lists.
+                    let found = state
+                        .albums
+                        .iter()
+                        .chain(state.artist_albums.iter())
+                        .find(|a| a.id.0 == album_id)
+                        .cloned();
+                    if let Some(found) = found {
+                        state.open_album(found);
                         if !state.loading_tracks {
                             state.loading_tracks = true;
                             controller.load_album_tracks(album_id.clone());
                         }
                     }
                 }
-            })
-            .child(if let Some(ref image_url) = album.image_url {
-                img(image_url.clone())
-                    .with_fallback(move || {
-                        art_placeholder(
-                            theme,
-                            card_w,
-                            10.0 * scale,
-                            false,
-                            "♫",
-                            38.0 * scale,
-                            theme.bg2,
-                        )
-                    })
-                    .w(px(card_w))
-                    .h(px(card_w))
-                    .rounded(px(10.0 * scale))
-                    .into_any_element()
-            } else {
-                art_placeholder(
-                    theme,
-                    card_w,
-                    10.0 * scale,
-                    false,
-                    "♫",
-                    38.0 * scale,
-                    theme.bg2,
-                )
-            })
-            .child(
-                // Deterministic label block, same pattern as artist_circle:
-                // uniform_list measures row 0 and spaces every row by that one
-                // height, so wrapping text must be clamped into a fixed box or
-                // a tall title overlaps the next row's artwork. Title gets two
-                // lines; artist and year are single lines with an ellipsis.
-                // A one-line title is vertically centered in its two-line box
-                // (sharing the midline a two-line title would occupy) while
-                // the artist/year lines stay pinned, so labels align across
-                // the row. Alignment is resolved by the same flex pass — no
-                // extra layout work.
-                div()
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .text_size(px(14.0 * scale))
-                    .line_height(px(18.0 * scale))
-                    .h(px(36.0 * scale))
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.fg)
-                    .child(album.title.clone()),
+            });
+        if selected {
+            card = card.bg(theme.bg2).rounded(px(10.0));
+        }
+        card.child(if let Some(ref image_url) = album.image_url {
+            img(image_url.clone())
+                .with_fallback(move || {
+                    art_placeholder(
+                        theme,
+                        card_w,
+                        10.0 * scale,
+                        false,
+                        "♫",
+                        38.0 * scale,
+                        theme.bg2,
+                    )
+                })
+                .w(px(card_w))
+                .h(px(card_w))
+                .rounded(px(10.0 * scale))
+                .into_any_element()
+        } else {
+            art_placeholder(
+                theme,
+                card_w,
+                10.0 * scale,
+                false,
+                "♫",
+                38.0 * scale,
+                theme.bg2,
             )
-            .child(
-                div()
-                    .text_size(px(12.0 * scale))
-                    .line_height(px(16.0 * scale))
-                    .h(px(16.0 * scale))
-                    .line_clamp(1)
-                    .text_ellipsis()
-                    .text_color(theme.fg_dim)
-                    .child(album.artist.clone()),
-            )
-            .child(
-                div()
-                    .text_size(px(11.0 * scale))
-                    .line_height(px(14.0 * scale))
-                    .h(px(14.0 * scale))
-                    .text_color(theme.comment)
-                    .child(year_text),
-            )
+        })
+        .child(
+            // Deterministic label block, same pattern as artist_circle:
+            // uniform_list measures row 0 and spaces every row by that one
+            // height, so wrapping text must be clamped into a fixed box or
+            // a tall title overlaps the next row's artwork. Title gets two
+            // lines; artist and year are single lines with an ellipsis.
+            // A one-line title is vertically centered in its two-line box
+            // (sharing the midline a two-line title would occupy) while
+            // the artist/year lines stay pinned, so labels align across
+            // the row. Alignment is resolved by the same flex pass — no
+            // extra layout work.
+            div()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .text_size(px(14.0 * scale))
+                .line_height(px(18.0 * scale))
+                .h(px(36.0 * scale))
+                .line_clamp(2)
+                .text_ellipsis()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.fg)
+                .child(album.title.clone()),
+        )
+        .child(
+            div()
+                .text_size(px(12.0 * scale))
+                .line_height(px(16.0 * scale))
+                .h(px(16.0 * scale))
+                .line_clamp(1)
+                .text_ellipsis()
+                .text_color(theme.fg_dim)
+                .child(album.artist.clone()),
+        )
+        .child(
+            div()
+                .text_size(px(11.0 * scale))
+                .line_height(px(14.0 * scale))
+                .h(px(14.0 * scale))
+                .text_color(theme.comment)
+                .child(year_text),
+        )
     }
 
-    fn artist_circle(theme: Theme, artist: &impulse_core::Artist, card_w: f32) -> impl IntoElement {
+    fn artist_circle(
+        theme: Theme,
+        controller: Controller,
+        artist: &impulse_core::Artist,
+        card_w: f32,
+    ) -> impl IntoElement {
         let album_count = artist
             .album_count
             .map(|c| format!("{} album{}", c, if c == 1 { "" } else { "s" }))
@@ -2163,9 +2371,9 @@ impl Shell {
             .cursor_pointer()
             .on_click(move |_, _, cx| {
                 if let Some(mut state) = cx.try_mut_global::<AppState>() {
-                    state.selected_artist = Some(artist_clone.clone());
-                    state.page = crate::theme::Page::ArtistDetail;
+                    state.open_artist(artist_clone.clone());
                 }
+                controller.load_artist_albums(artist_clone.id.as_str().to_string());
             })
             .child(if let Some(ref image_url) = artist.image_url {
                 img(image_url.clone())

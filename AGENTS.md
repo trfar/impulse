@@ -152,7 +152,7 @@ and are unsupported.
   (Hard/Medium/Soft), `ember` accent. No light mode, no animations.
 - **Mouse-first.** Pages: Home, Tracks, Albums, Artists, Search,
   AlbumDetail, ArtistDetail, Settings; Library / Player view modes with a
-  floating pill player bar and a queue panel. Minimum window 880×560.
+  floating pill player bar and a queue panel. Minimum window 720×560.
 - **Keyboard:** `?` toggles the help dialog, `Esc` closes it, Tab cycles
   the login form, and the Search page takes typed input + Enter. The
   `hjkl` / `Space` / `n` / `p` bindings shown in the help dialog are

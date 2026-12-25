@@ -168,17 +168,39 @@ fn interleave_planes(out: &mut Vec<i32>, channels: usize, frames: usize) {
 
 /// Find a supported config for exactly `rate` Hz / `channels` / `format`.
 fn find_config(
-    ranges: Vec<cpal::SupportedStreamConfigRange>,
+    ranges: &[cpal::SupportedStreamConfigRange],
     rate: u32,
     channels: usize,
     format: SampleFormat,
 ) -> Option<SupportedStreamConfig> {
-    ranges.into_iter().find_map(|range| {
+    ranges.iter().find_map(|range| {
         if range.channels() as usize != channels || range.sample_format() != format {
             return None;
         }
-        range.try_with_sample_rate(rate)
+        (*range).try_with_sample_rate(rate)
     })
+}
+
+/// Container to retry with when the device reports no stream for `format`.
+/// F32 is the universal fallback: every cpal host reports it (cpal's macOS
+/// backend reports *only* F32), and the ring always holds full-scale i32,
+/// so an F32 stream serves any integer source at its exact rate — no
+/// resampling, just the `pull` conversion that already existed. Integer
+/// sources prefer the integer container when the device offers one (the
+/// PipeWire/FiiO path); this only fires when it does not.
+fn fallback_format(format: SampleFormat) -> Option<SampleFormat> {
+    (format != SampleFormat::F32).then_some(SampleFormat::F32)
+}
+
+/// Whether an existing stream can serve `wanted` without rebuilding: same
+/// rate and channels, and either the same container or an F32 container
+/// (which serves any integer source, see [`fallback_format`]). Without the
+/// F32 clause, a device that only reports F32 would rebuild the stream on
+/// every bit-depth change even though one F32 stream covers all of them.
+fn stream_reusable(existing: OutputFormat, wanted: OutputFormat) -> bool {
+    existing.rate == wanted.rate
+        && existing.channels == wanted.channels
+        && (existing.format == wanted.format || existing.format == SampleFormat::F32)
 }
 
 /// `MediaSource` adapter over an `AudioReader`. Seekability is probed once
@@ -520,7 +542,10 @@ fn ensure_stream(
     };
     {
         let state = shared.state.lock().unwrap();
-        if state.stream_format == Some(wanted) {
+        if state
+            .stream_format
+            .is_some_and(|existing| stream_reusable(existing, wanted))
+        {
             return true;
         }
     }
@@ -542,7 +567,23 @@ fn ensure_stream(
             return false;
         }
     };
-    let Some(config) = find_config(ranges, wanted.rate, wanted.channels, wanted.format) else {
+    let mut config = find_config(&ranges, wanted.rate, wanted.channels, wanted.format);
+    let mut effective = wanted;
+    if config.is_none() {
+        // No stream for the integer container (cpal's macOS backend reports
+        // F32 only): retry with an F32 container at the same rate/channels.
+        // Still rate-preserving — the ring is integer, `pull` converts.
+        if let Some(fallback) = fallback_format(wanted.format) {
+            if let Some(cfg) = find_config(&ranges, wanted.rate, wanted.channels, fallback) {
+                effective = OutputFormat {
+                    format: fallback,
+                    ..wanted
+                };
+                config = Some(cfg);
+            }
+        }
+    }
+    let Some(config) = config else {
         shared.latch_error(format!(
             "output device does not support {} Hz / {} channels / {:?}",
             wanted.rate, wanted.channels, wanted.format
@@ -563,15 +604,15 @@ fn ensure_stream(
             shared.state.lock().unwrap().owned_rate = Some((prev, wanted.rate as f64));
         }
     }
-    match build_stream(shared, device, &config, wanted) {
+    match build_stream(shared, device, &config, effective) {
         Ok(stream) => {
             // Two seconds of headroom at the stream's own rate/channels,
             // so high-rate sources are not starved by a 44.1 kHz-sized ring.
-            shared.ring.lock().unwrap().capacity = wanted.rate as usize * wanted.channels * 2;
+            shared.ring.lock().unwrap().capacity = effective.rate as usize * effective.channels * 2;
             let mut state = shared.state.lock().unwrap();
             state.stream = Some(stream);
-            state.stream_format = Some(wanted);
-            state.position_rate = wanted.rate;
+            state.stream_format = Some(effective);
+            state.position_rate = effective.rate;
             shared.frames_delivered.store(0, Ordering::Relaxed);
             if state.playing {
                 if let Some(s) = &state.stream {
@@ -939,6 +980,68 @@ mod tests {
         let mut out = vec![5, 6, 7];
         interleave_planes(&mut out, 1, 3);
         assert_eq!(out, vec![5, 6, 7]);
+    }
+
+    #[test]
+    fn fallback_format_only_retries_non_f32() {
+        // Integer sources get one F32 retry; an F32 source gets none (it
+        // already searched F32, so a second attempt could only fail again).
+        assert_eq!(fallback_format(SampleFormat::I16), Some(SampleFormat::F32));
+        assert_eq!(fallback_format(SampleFormat::I32), Some(SampleFormat::F32));
+        assert_eq!(fallback_format(SampleFormat::F32), None);
+    }
+
+    #[test]
+    fn stream_reusable_reuses_same_format() {
+        let f = OutputFormat {
+            rate: 44100,
+            channels: 2,
+            format: SampleFormat::I16,
+        };
+        assert!(stream_reusable(f, f));
+        assert!(!stream_reusable(f, OutputFormat { rate: 48000, ..f }));
+        assert!(!stream_reusable(f, OutputFormat { channels: 1, ..f }));
+    }
+
+    #[test]
+    fn stream_reusable_f32_stream_serves_any_integer_source() {
+        // A fallback F32 stream at the source rate serves S16 and S24 alike,
+        // so a bit-depth change does not rebuild (and gap) the stream.
+        let f32_stream = OutputFormat {
+            rate: 44100,
+            channels: 2,
+            format: SampleFormat::F32,
+        };
+        assert!(stream_reusable(
+            f32_stream,
+            OutputFormat {
+                format: SampleFormat::I16,
+                ..f32_stream
+            }
+        ));
+        assert!(stream_reusable(
+            f32_stream,
+            OutputFormat {
+                format: SampleFormat::I32,
+                ..f32_stream
+            }
+        ));
+        // ...but an integer stream does not serve an F32 source.
+        assert!(!stream_reusable(
+            OutputFormat {
+                format: SampleFormat::I16,
+                ..f32_stream
+            },
+            f32_stream
+        ));
+        // ...and rate/channel changes still rebuild.
+        assert!(!stream_reusable(
+            f32_stream,
+            OutputFormat {
+                rate: 96000,
+                ..f32_stream
+            }
+        ));
     }
 
     #[test]

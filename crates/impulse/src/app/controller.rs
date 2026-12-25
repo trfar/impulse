@@ -84,6 +84,11 @@ impl Controller {
         self.send(Command::LoadAlbumTracks { album_id });
     }
 
+    /// Load an artist's albums (artist detail page).
+    pub fn load_artist_albums(&self, artist_id: String) {
+        self.send(Command::LoadArtistAlbums { artist_id });
+    }
+
     /// Load all tracks in a library (Tracks page initial load).
     pub fn load_library_tracks(&self, library_id: String, offset: u32, limit: u32) {
         self.send(Command::LoadLibraryTracks {

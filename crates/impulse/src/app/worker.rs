@@ -163,6 +163,25 @@ pub fn spawn(
                                 index_route::remember_source(&idx, &source);
                             }
                         }
+                        // Mirror `handle_auth`: a resumed session must also
+                        // (re)scan — without this, a fresh machine that only
+                        // ever resumes a stored token never pre-warms the
+                        // index or artwork cache (the render path is
+                        // disk-only, so covers stay placeholders forever).
+                        if let Some(idx) = &index {
+                            let due = idx
+                                .lock()
+                                .map(|i| {
+                                    index_route::scan_due(&i, &source, index_route::now_secs())
+                                })
+                                .unwrap_or(false);
+                            if due {
+                                let (idx, client) = (Arc::clone(idx), Arc::clone(&client_arc));
+                                let tx = result_tx.clone();
+                                let disk = disk.clone();
+                                spawn_scan(client, idx, source, false, tx, disk);
+                            }
+                        }
                         let _ = result_tx.send(Result::AuthOk { client: client_arc });
                     }
 
@@ -300,6 +319,23 @@ pub fn spawn(
                                 Ok(tracks) => {
                                     let _ = result_tx
                                         .send(Result::AlbumTracksLoaded { album_id, tracks });
+                                }
+                                Err(e) => {
+                                    let _ = result_tx.send(classify_err(&mut client, &store, e));
+                                }
+                            }
+                        }
+                    }
+
+                    Command::LoadArtistAlbums { artist_id } => {
+                        // No index equivalent: the index does not persist
+                        // album-artist ids, so artist→album linkage is a
+                        // server query (albumArtistIds), not a local filter.
+                        if let Some(c) = client.clone() {
+                            match c.artist_albums(&artist_id, 100).await {
+                                Ok(albums) => {
+                                    let _ = result_tx
+                                        .send(Result::ArtistAlbumsLoaded { artist_id, albums });
                                 }
                                 Err(e) => {
                                     let _ = result_tx.send(classify_err(&mut client, &store, e));

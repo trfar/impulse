@@ -91,6 +91,9 @@ impl ResHandler {
                 state.selected_library = None;
                 state.selected_album = None;
                 state.selected_artist = None;
+                state.artist_albums.clear();
+                state.artist_albums_for = None;
+                state.back_stack.clear();
                 state.dirty.auth_changed = true;
                 state.dirty.libraries_changed = true;
                 state.dirty.albums_changed = true;
@@ -161,6 +164,19 @@ impl ResHandler {
                 prefetch.extend(hi_res_prefetch_urls(state));
             }
 
+            Result::ArtistAlbumsLoaded { artist_id, albums } => {
+                // Drop stale responses for an artist we have since left.
+                if state.selected_artist.as_ref().map(|a| a.id.as_str()) == Some(artist_id.as_str())
+                {
+                    state.artist_albums = albums;
+                    state.artist_albums_for = Some(artist_id);
+                    state.loading_artist_albums = false;
+                    state.error_message = None;
+                    state.dirty.albums_changed = true;
+                    state.dirty.loading_changed = true;
+                }
+            }
+
             Result::TracksLoaded { tracks, total } => {
                 state.library_tracks = tracks;
                 state.library_tracks_total = total;
@@ -193,21 +209,19 @@ impl ResHandler {
 
             Result::OpenAlbum { album } => {
                 state.search_open = false;
-                state.selected_album = Some(album.clone());
-                state.page = crate::theme::Page::AlbumDetail;
+                state.open_album(album.clone());
                 state.loading_tracks = true;
                 state.pending_album_tracks = Some(album.id.as_str().to_string());
                 state.dirty.search_changed = true;
-                state.dirty.page_changed = true;
                 state.dirty.loading_changed = true;
             }
 
             Result::OpenArtist { artist } => {
                 state.search_open = false;
-                state.selected_artist = Some(artist);
-                state.page = crate::theme::Page::ArtistDetail;
+                let artist_id = artist.id.as_str().to_string();
+                state.open_artist(artist);
+                state.pending_artist_albums = Some(artist_id);
                 state.dirty.search_changed = true;
-                state.dirty.page_changed = true;
             }
 
             Result::PlaySearchTrack { track } => {
@@ -238,6 +252,8 @@ impl ResHandler {
                 state.library_tracks.clear();
                 state.tracks_cache.clear();
                 state.selected_library = None;
+                state.artist_albums.clear();
+                state.artist_albums_for = None;
                 state.dirty.libraries_changed = true;
                 state.dirty.albums_changed = true;
                 state.dirty.artists_changed = true;

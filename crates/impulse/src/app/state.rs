@@ -54,6 +54,30 @@ pub struct AppState {
     /// Currently selected artist (for ArtistDetail page).
     pub selected_artist: Option<Artist>,
 
+    /// Albums for the artist on the ArtistDetail page, fetched by
+    /// `albumArtistIds` (`Command::LoadArtistAlbums`). The previous
+    /// name-filter over `albums` missed artists whose albums were not on
+    /// the loaded page or whose credit string differed from the artist
+    /// name; this list is authoritative.
+    pub artist_albums: Vec<Album>,
+    /// Artist id `artist_albums` belongs to; `None` while loading or stale.
+    pub artist_albums_for: Option<String>,
+    /// True while an artist's albums are being fetched.
+    pub loading_artist_albums: bool,
+    /// Artist id whose albums to load once (set by `Result::OpenArtist`,
+    /// consumed by the shell observer).
+    pub pending_artist_albums: Option<String>,
+
+    /// Back stack for detail pages: the page to return to on Esc. Pushed
+    /// when entering AlbumDetail/ArtistDetail from another page, popped by
+    /// `go_back` — so an album opened from an artist returns to that
+    /// artist, one opened from the Albums grid returns to the grid.
+    pub back_stack: Vec<Page>,
+    /// Keyboard selection index into `artist_albums` (ArtistDetail).
+    pub artist_album_selected: usize,
+    /// Keyboard selection index into the current album's track list.
+    pub album_track_selected: usize,
+
     /// Search palette (keybind `s`): open state, current hits, and the
     /// generation of the latest query so stale worker results are dropped.
     pub search_open: bool,
@@ -232,6 +256,51 @@ pub struct LoginFields {
     pub focus: LoginFocus,
 }
 
+impl AppState {
+    /// Enter the ArtistDetail page for `artist`, resetting the album grid
+    /// and keyboard selection, and recording the current page on the back
+    /// stack. Callers fetch the albums (`load_artist_albums`) afterwards.
+    pub fn open_artist(&mut self, artist: Artist) {
+        if self.page != Page::ArtistDetail {
+            self.back_stack.push(self.page);
+        }
+        self.selected_artist = Some(artist);
+        self.artist_albums.clear();
+        self.artist_albums_for = None;
+        self.loading_artist_albums = true;
+        self.artist_album_selected = 0;
+        self.page = Page::ArtistDetail;
+        self.dirty.page_changed = true;
+        self.dirty.loading_changed = true;
+    }
+
+    /// Enter the AlbumDetail page for `album`, resetting the track
+    /// selection and recording the current page on the back stack.
+    /// Callers load the album's tracks afterwards.
+    pub fn open_album(&mut self, album: Album) {
+        if self.page != Page::AlbumDetail {
+            self.back_stack.push(self.page);
+        }
+        self.selected_album = Some(album);
+        self.album_track_selected = 0;
+        self.page = Page::AlbumDetail;
+        self.dirty.page_changed = true;
+    }
+
+    /// Go back one level: pop the back stack and restore that page.
+    /// Returns false when the stack is empty (caller picks a default).
+    pub fn go_back(&mut self) -> bool {
+        match self.back_stack.pop() {
+            Some(page) => {
+                self.page = page;
+                self.dirty.page_changed = true;
+                true
+            }
+            None => false,
+        }
+    }
+}
+
 impl Default for AppState {
     fn default() -> Self {
         Self {
@@ -253,6 +322,13 @@ impl Default for AppState {
             tracks_cache: HashMap::new(),
             selected_album: None,
             selected_artist: None,
+            artist_albums: Vec::new(),
+            artist_albums_for: None,
+            loading_artist_albums: false,
+            pending_artist_albums: None,
+            back_stack: Vec::new(),
+            artist_album_selected: 0,
+            album_track_selected: 0,
             search_open: false,
             search_hits: Vec::new(),
             search_selected: 0,
@@ -326,5 +402,77 @@ mod tests {
         assert!(state.login.server_url.is_empty());
         assert!(state.login.username.is_empty());
         assert!(state.login.password.is_empty());
+    }
+
+    fn album(id: &str) -> Album {
+        Album {
+            id: impulse_core::ItemId::new(id),
+            source: impulse_core::SourceId::jellyfin("test"),
+            title: id.into(),
+            artist: "Artist".into(),
+            artist_id: None,
+            artist_ids: Vec::new(),
+            year: None,
+            genre: None,
+            track_count: None,
+            duration: None,
+            image_url: None,
+        }
+    }
+
+    fn artist(id: &str) -> Artist {
+        Artist {
+            id: impulse_core::ItemId::new(id),
+            source: impulse_core::SourceId::jellyfin("test"),
+            name: id.into(),
+            album_count: None,
+            biography: None,
+            image_url: None,
+        }
+    }
+
+    /// Esc from an album opened on an artist returns to that artist, and
+    /// Esc from the artist returns to the Artists list.
+    #[test]
+    fn back_stack_album_from_artist_returns_to_artist_then_list() {
+        let mut s = AppState {
+            page: Page::Artists,
+            ..Default::default()
+        };
+        s.open_artist(artist("ar1"));
+        assert_eq!(s.page, Page::ArtistDetail);
+        s.open_album(album("al1"));
+        assert_eq!(s.page, Page::AlbumDetail);
+        assert!(s.go_back());
+        assert_eq!(s.page, Page::ArtistDetail);
+        assert!(s.go_back());
+        assert_eq!(s.page, Page::Artists);
+        assert!(!s.go_back());
+    }
+
+    /// An album opened from the Albums grid returns to the grid.
+    #[test]
+    fn back_stack_album_from_grid_returns_to_grid() {
+        let mut s = AppState {
+            page: Page::Albums,
+            ..Default::default()
+        };
+        s.open_album(album("al1"));
+        assert!(s.go_back());
+        assert_eq!(s.page, Page::Albums);
+    }
+
+    /// Opening a detail page resets its keyboard selection.
+    #[test]
+    fn open_detail_resets_selection() {
+        let mut s = AppState {
+            artist_album_selected: 4,
+            album_track_selected: 7,
+            ..Default::default()
+        };
+        s.open_artist(artist("ar1"));
+        assert_eq!(s.artist_album_selected, 0);
+        s.open_album(album("al1"));
+        assert_eq!(s.album_track_selected, 0);
     }
 }
